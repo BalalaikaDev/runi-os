@@ -43,7 +43,7 @@ window.NewsView = (function () {
         map:             null,
         countriesLayer:  null,
         windowH:         12,
-        selectedISO:     null,
+        selected:        new Set(),   // selected country ISOs (click toggles)
         articles:        [],
         articlesByISO:   {},
         heat:            [],
@@ -221,7 +221,7 @@ window.NewsView = (function () {
         const entry = iso ? byISO[iso] : null;
         const score = entry?.hot_score || 0;
         const topic = entry?.dominant_topic || 'world';
-        const sel   = state.selectedISO && iso === state.selectedISO;
+        const sel   = !!iso && state.selected.has(iso);
         // No tile basemap — so every country gets a visible dark fill (the world
         // map backdrop); countries with news light up with their topic colour on top.
         return {
@@ -313,7 +313,7 @@ window.NewsView = (function () {
 
                 // Live hover highlight — no full re-render, just flip the style
                 layer.on('mouseover', function () {
-                    const sel = state.selectedISO === iso;
+                    const sel = state.selected.has(iso);
                     this.setStyle({
                         weight:      sel ? 3 : 2,
                         color:       entry ? colourForTopic(topic) : 'rgba(160,180,210,0.5)',
@@ -331,27 +331,28 @@ window.NewsView = (function () {
         }).addTo(state.map);
     }
 
+    // Click a country to add it to the selection, click it again to remove it.
+    // Also called from article country chips (no name → resolved from heat data).
+    const _names = {};
     function selectCountry(iso, name) {
-        state.selectedISO = iso;
-        const el = document.getElementById('news-selected-country');
-        const nm = document.getElementById('nsc-name');
-        if (el && nm) {
-            // Resolve the display name: prefer the passed name, then the heat data,
-            // then the raw ISO code (e.g. when called from article country chips).
-            const displayName = name
-                || state.heat.find(h => h.iso === iso)?.name
-                || iso;
-            nm.textContent = `📍 ${displayName}`;
-            el.classList.remove('hidden');
-        }
-        renderChoropleth();   // restyle to highlight border
-        loadArticles();
+        if (state.selected.has(iso)) state.selected.delete(iso);
+        else { state.selected.add(iso); _names[iso] = name || state.heat.find(h => h.iso === iso)?.name || iso; }
+        _renderSelection();
     }
 
     function clearCountry() {
-        state.selectedISO = null;
-        document.getElementById('news-selected-country')?.classList.add('hidden');
-        renderChoropleth();
+        state.selected.clear();
+        _renderSelection();
+    }
+
+    function _renderSelection() {
+        const el = document.getElementById('news-selected-country');
+        const nm = document.getElementById('nsc-name');
+        if (el && nm) {
+            nm.textContent = '📍 ' + [...state.selected].map(i => _names[i] || i).join(', ');
+            el.classList.toggle('hidden', state.selected.size === 0);
+        }
+        renderChoropleth();   // restyle to highlight borders
         loadArticles();
     }
 
@@ -371,7 +372,7 @@ window.NewsView = (function () {
         if (state.storiesMode) return loadStories();
         try {
             const q = new URLSearchParams({ window: state.windowH, limit: 60 });
-            if (state.selectedISO) q.set('country', state.selectedISO);
+            if (state.selected.size) q.set('country', [...state.selected].join(','));
             const data = await Shell.api(`/api/news/articles?${q}`);
             state.articles = data.articles || [];
             renderArticles();
@@ -527,9 +528,19 @@ window.NewsView = (function () {
         const btn = document.getElementById('news-poll-btn');
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Polling…'; }
         try {
-            const data = await Shell.api('/api/news/poll?sync=true', { method: 'POST' });
+            // With countries selected, the backend also runs a targeted search for them
+            // (Google News + Bing News) so low-coverage countries still get stories.
+            const sel = [...state.selected];
+            // ISO:Name pairs; the map's name is the search term (the backend's country list is partial)
+            const q = sel.length
+                ? '&countries=' + encodeURIComponent(sel.map(i => `${i}:${String(_names[i] || i).replace(/[,:]/g, ' ')}`).join(','))
+                : '';
+            const data = await Shell.api(`/api/news/poll?sync=true${q}`, { method: 'POST' });
             const total = data.new_total ?? 0;
-            Shell.toast(`Polled feeds — ${total} new articles`, 'success');
+            const tgt = data.targeted
+                ? ' · ' + Object.entries(data.targeted).map(([iso, n]) => `${_names[iso] || iso}: ${n} found`).join(', ')
+                : '';
+            Shell.toast(`Polled feeds — ${total} new articles${tgt}`, 'success');
             await loadHeatmap();
             await loadArticles();
         } catch (e) {
@@ -610,7 +621,8 @@ window.NewsView = (function () {
                 body: JSON.stringify({
                     message: text,
                     visible_article_ids: visible,
-                    country: state.selectedISO,
+                    // shortcut: ask takes one country, so context is only sent for a single selection
+                    country: state.selected.size === 1 ? [...state.selected][0] : null,
                 }),
             });
             thinking.remove();

@@ -37,6 +37,14 @@ def test_news_articles_shape(client):
         assert {"id", "title", "url"} <= a.keys(), a.keys()
 
 
+def test_news_articles_multi_country(client):
+    # Map multi-select filters by several ISOs at once (any-of).
+    d = get_json(client, SHELL_API, "/api/news/articles",
+                 params={"window": 168, "country": "GB,US"})
+    for a in d.get("articles", []):
+        assert {"GB", "US"} & set(a["countries"]), a["countries"]
+
+
 # ── Markets (hits Yahoo server-side → network-dependent) ──────────────────────
 
 @pytest.mark.network

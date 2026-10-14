@@ -1,6 +1,7 @@
 """FastAPI routes for the News module."""
 from __future__ import annotations
 
+import re
 from typing import Optional, List
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -53,14 +54,28 @@ def build_router(service: NewsService) -> APIRouter:
 
     # ── Ingest ────────────────────────────────────────────────────────────
     @router.post("/poll")
-    async def poll(background: BackgroundTasks, sync: bool = Query(False)):
+    async def poll(background: BackgroundTasks, sync: bool = Query(False),
+                   countries: Optional[str] = Query(None, max_length=600)):
         """
         Poll all configured RSS feeds.
         sync=true blocks until done (returns counts).
         sync=false (default) runs in background and returns immediately.
+        countries="MN:Mongolia,KZ:Kazakhstan" also runs a targeted search for those
+        countries (Google News + Bing News), returned as {"targeted": {iso: new_count}}.
         """
+        targets: list[tuple[str, str]] = []
+        for part in (countries or "").split(","):
+            iso, _, name = part.partition(":")
+            iso = iso.strip().upper()
+            if re.fullmatch(r"[A-Z]{2,3}", iso):
+                targets.append((iso, name.strip()[:60] or iso))
+        targets = targets[:5]   # each country = 2 searches; cap so a poll stays quick
         if sync:
-            return await _service.poll_all()
+            out = await _service.poll_all()
+            if targets:
+                out["targeted"] = await _service.poll_countries(targets)
+                out["new_total"] += sum(out["targeted"].values())
+            return out
         background.add_task(_service.poll_all)
         return {"status": "polling started in background"}
 
@@ -76,7 +91,7 @@ def build_router(service: NewsService) -> APIRouter:
 
     @router.get("/articles")
     async def articles(
-        country: Optional[str] = Query(None, max_length=3),
+        country: Optional[str] = Query(None, max_length=60),   # one ISO or comma-separated
         topic:   Optional[str] = Query(None, max_length=40),
         window:  int = Query(24, ge=1, le=168),
         limit:   int = Query(60, ge=1, le=200),

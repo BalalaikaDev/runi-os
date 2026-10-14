@@ -29,6 +29,14 @@ Endpoints: `GET /sources`, `POST /poll`, `GET /heatmap`, `GET /articles`,
 
 Stores `NewsArticle` / `NewsCountry` nodes in Neo4j.
 
+**Map selection + targeted poll (2026-10-14):** clicking a country toggles it in a
+multi-select (✕ clears all); `GET /articles?country=` takes comma-separated ISOs.
+`POST /poll?countries=MN:Mongolia,…` (max 5; the frontend sends the map's name since
+`geo.py`'s list is partial) runs the normal poll plus `poll_countries()`: Google News
+search + Bing News RSS for each name, results force-linked to that country and stored
+under per-outlet `ext:<slug>` NewsSource nodes (weight 0.6). GDELT was tried and dropped
+(rate-limits this IP).
+
 **Runi avatar (2026-10-13):** `window.RuniAvatar` (`mount/setState/unmount`, states
 idle·listening·thinking·speaking) is the 3D VRM character in `avatar-vrm.js`. It wraps the
 canvas orb `avatar.js`, which renders while the model loads and stays as the fallback if

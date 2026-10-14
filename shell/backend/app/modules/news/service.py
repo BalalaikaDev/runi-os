@@ -159,6 +159,10 @@ def _classify_topic(source_topic: str, title: str, summary: str) -> tuple[str, f
     return best_topic, best_score
 
 
+_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+
+
 def _article_id(url: str) -> str:
     """Deterministic article id from URL (so re-poll dedupes)."""
     return "art:" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:20]
@@ -268,9 +272,7 @@ class NewsService:
                 resp = await self.http.get(
                     src.url, timeout=25, follow_redirects=True,
                     headers={
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                                      "AppleWebKit/537.36 (KHTML, like Gecko) "
-                                      "Chrome/124.0.0.0 Safari/537.36",
+                        "User-Agent": _UA,
                         "Accept": "application/rss+xml, application/xml, text/xml, */*",
                     },
                 )
@@ -383,7 +385,78 @@ class NewsService:
         except Exception as exc:
             log.warning("news bias estimation failed: %s", exc)
 
-    async def _persist_article(self, src: NewsSource, it: dict) -> bool:
+    # ── Targeted poll: deeper search for selected countries ────────────────
+    async def poll_countries(self, targets: list[tuple[str, str]]) -> dict[str, int]:
+        """Search Google News + Bing News for each (iso, name). Results are always linked to
+        that country, even when geo detection wouldn't spot it. Returns {iso: new_count}."""
+        out: dict[str, int] = {}
+        new_articles: list[dict] = []
+        for i, (iso, name) in enumerate(targets):
+            items: list[tuple[str, dict]] = []    # (outlet, item)
+            try:
+                r = await self.http.get(
+                    "https://news.google.com/rss/search", timeout=25, follow_redirects=True,
+                    params={"q": f'"{name}" when:3d', "hl": "en-US", "gl": "US", "ceid": "US:en"},
+                    headers={"User-Agent": _UA},
+                )
+                r.raise_for_status()
+                for it in _parse_feed(r.content)[:40]:
+                    title, _, outlet = it["title"].rpartition(" - ")   # "Headline - Outlet"
+                    if title:
+                        it["title"] = title
+                    items.append((outlet or "Google News", it))
+            except Exception as exc:
+                log.warning("targeted gnews %s failed: %s", iso, exc)
+            # Bing News: a second, differently-ranked outlet mix (no key). GDELT was tried
+            # and dropped: it rate-limits this IP to near-uselessness.
+            try:
+                r = await self.http.get(
+                    "https://www.bing.com/news/search", timeout=25, follow_redirects=True,
+                    params={"q": f'"{name}"', "format": "rss", "count": "50",
+                            "qft": 'sortbydate="1"'},
+                    headers={"User-Agent": _UA},
+                )
+                r.raise_for_status()
+                for el in ET.fromstring(r.content).iter("item"):
+                    # outlet sits in <News:Source>, whose namespace URI varies per query
+                    outlet = next((c.text for c in el if c.tag.endswith("}Source") and c.text), "Bing News")
+                    title, link = (el.findtext("title") or "").strip(), (el.findtext("link") or "").strip()
+                    items.append((outlet, {"title": title, "url": link,
+                                           "summary": _clean_html(el.findtext("description") or ""),
+                                           "published_at": _parse_date(el.findtext("pubDate") or "")}))
+            except Exception as exc:
+                log.warning("targeted bing %s failed: %s", iso, exc)
+
+            n = 0
+            for outlet, it in items:
+                if not it["title"] or not it["url"]:
+                    continue
+                slug = re.sub(r"[^a-z0-9]+", "-", outlet.lower()).strip("-")[:60] or "web"
+                src = NewsSource(id=f"ext:{slug}", name=outlet[:80], url="", weight=0.6, topic="world")
+                await self._ensure_source(src)
+                if await self._persist_article(src, it, force_country=(iso, name)):
+                    n += 1
+                    new_articles.append({"id": _article_id(it["url"][:600]), "title": it["title"][:400],
+                                         "summary": "", "source": src.name})
+            out[iso] = n
+
+        if new_articles:
+            await self._enrich_topics(new_articles)
+            await self._estimate_source_bias(new_articles)
+        self._heatmap_cache.clear()
+        self._brief_cache = None
+        return out
+
+    async def _ensure_source(self, s: NewsSource) -> None:
+        async with self.driver.session() as session:
+            await session.run(
+                "MERGE (n:NewsSource {id:$id}) ON CREATE SET n.name=$name, n.url=$url, "
+                "n.weight=$weight, n.topic=$topic",
+                id=s.id, name=s.name, url=s.url, weight=s.weight, topic=s.topic,
+            )
+
+    async def _persist_article(self, src: NewsSource, it: dict,
+                               force_country: tuple[str, str] | None = None) -> bool:
         """Insert one article. Returns True if it was new.
 
         Country and source links are always (re-)created with MERGE so they are
@@ -399,6 +472,10 @@ class NewsService:
 
         topic, topic_w = _classify_topic(src.topic, title, summary)
         countries      = detect_all(title=title, summary=summary, url=url, limit=6)
+        names          = {}
+        if force_country:   # targeted search: it's about this country even if geo can't tell
+            iso_f, names[iso_f] = force_country
+            countries = [iso_f] + [c for c in countries if c != iso_f][:5]
 
         async with self.driver.session() as session:
             r = await session.run(
@@ -443,7 +520,7 @@ class NewsService:
                     MATCH (a:NewsArticle {id:$aid})
                     MERGE (a)-[:MENTIONS_COUNTRY]->(c)
                     """,
-                    iso=iso, name=country_name(iso), aid=aid,
+                    iso=iso, name=names.get(iso) or country_name(iso), aid=aid,
                 )
         return created
 
@@ -530,9 +607,12 @@ class NewsService:
             WHERE a.published_at >= $cutoff
         """
         params: dict[str, Any] = {"cutoff": cutoff, "limit": limit}
-        if country:
-            cypher += "\n        MATCH (a)-[:MENTIONS_COUNTRY]->(c:NewsCountry {iso:$iso})"
-            params["iso"] = country.upper()
+        isos = [c.strip().upper() for c in (country or "").split(",") if c.strip()]
+        if isos:
+            cypher += """
+            MATCH (a)-[:MENTIONS_COUNTRY]->(c:NewsCountry) WHERE c.iso IN $isos
+            WITH DISTINCT a, s"""
+            params["isos"] = isos
         if topic:
             cypher += "\n        WHERE a.topic = $topic"
             params["topic"] = topic
