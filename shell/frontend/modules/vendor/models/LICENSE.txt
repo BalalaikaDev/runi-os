@@ -1,0 +1,4 @@
+runi.vrm = "Sendagaya Shino" VRoid Studio sample model by pixiv Inc.
+License: CC0 1.0 (copyright waived).
+Source: https://vroid.pixiv.help/hc/en-us/articles/360013482714-Sendagaya-Shino
+Downloaded via https://opengameart.org/content/vroid-studio-cc0-models (2026-10-13)

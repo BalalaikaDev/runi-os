@@ -13,7 +13,12 @@ Shell.register({
             document.head.appendChild(s);
         });
         // Lazy-load the avatar + view the first time the module is opened
-        if (!window.RuniAvatar) await load('/modules/news/avatar.js');
+        if (!window.RuniAvatar) {
+            await load('/modules/news/avatar.js');   // orb: loading placeholder + fallback
+            // VRM character wraps the orb; if three.js fails to load, the orb stays.
+            await import('/modules/news/avatar-vrm.js')
+                .catch(err => console.warn('[news] VRM avatar unavailable:', err));
+        }
         if (!window.NewsView)   await load('/modules/news/view.js');
         await window.NewsView.mount(root);
     },

@@ -45,6 +45,15 @@
          Lives under modules/vendor/ (mounted by nginx) alongside the vendored fonts. -->
     <script src="/modules/vendor/motion/motion.js"></script>
 
+    <!-- three.js + three-vrm (vendored ES modules) resolve the bare 'three' import through
+         this map. Used by the Runi VRM avatar (modules/news/avatar-vrm.js). -->
+    <script type="importmap">
+    { "imports": {
+        "three": "/modules/vendor/three/three.module.js",
+        "three/addons/": "/modules/vendor/three/addons/"
+    } }
+    </script>
+
     <!-- Shell runtime -->
     <script src="/shell.js"></script>
 

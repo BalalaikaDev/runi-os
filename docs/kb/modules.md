@@ -29,6 +29,16 @@ Endpoints: `GET /sources`, `POST /poll`, `GET /heatmap`, `GET /articles`,
 
 Stores `NewsArticle` / `NewsCountry` nodes in Neo4j.
 
+**Runi avatar (2026-10-13):** `window.RuniAvatar` (`mount/setState/unmount`, states
+idle·listening·thinking·speaking) is the 3D VRM character in `avatar-vrm.js`. It wraps the
+canvas orb `avatar.js`, which renders while the model loads and stays as the fallback if
+WebGL or the load fails. Libraries are vendored ES modules: three.js r0.186.1 +
+@pixiv/three-vrm 3.5.5 (MIT) under `modules/vendor/three/`, resolved through an importmap
+in `shell/frontend/index.html`. The model is `modules/vendor/models/runi.vrm`, VRoid sample
+"Sendagaya Shino" (pixiv, **CC0**, see `LICENSE.txt` beside it). Mouth = `Shell.voiceAnalyser`
+amplitude, blink/breath/sway procedural, hair via spring bones. To swap the character,
+replace `runi.vrm` with any VRM (e.g. one edited in VRoid Studio).
+
 ## markets
 
 Stock & crypto dashboard. Equities proxied server-side through Yahoo Finance (CORS);
