@@ -167,7 +167,7 @@
             // keeps talking even when the voice containers are down.
             //   Shell.speak(text[, {voice, length_scale}])  → speak
             //   Shell.speak(null)                           → stop
-            const VOICE    = 'en_GB-alba-medium'; // Runi — composed British female
+            const VOICE    = null;                // backend default: Kokoro bf_emma, Piper alba as fallback
             const ACCENT   = null;                // clean by default ('ru' available as an option)
             const STRENGTH = 'medium';            // accent intensity when ACCENT is set
             let ac = null, curSrc = null;
@@ -221,6 +221,26 @@
                 return out.filter(Boolean);
             }
 
+            // Lines (headlines, bullets) and paragraphs become audible pauses instead of
+            // one run-on sentence. Each chunk carries the silence (s) to leave after it.
+            const PAUSE = { sentence: 0.12, line: 0.4, para: 0.75 };
+            function segments(text) {
+                const out = [];
+                const paras = String(text).split(/\n\s*\n/);
+                paras.forEach((para, pi) => {
+                    const lines = para.split('\n').map(l => l.trim()).filter(Boolean);
+                    lines.forEach((line, li) => {
+                        if (!/[.!?…:;,]$/.test(line)) line += '.';   // headline → full stop
+                        const cs = chunkText(line);
+                        cs.forEach((c, ci) => out.push({ text: c,
+                            gap: ci < cs.length - 1 ? PAUSE.sentence
+                               : li < lines.length - 1 ? PAUSE.line
+                               : pi < paras.length - 1 ? PAUSE.para : 0 }));
+                    });
+                });
+                return out;
+            }
+
             async function ttsBuf(text, mySeq, params) {
                 const r = await fetch('/api/voice/tts', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -245,15 +265,16 @@
                 };
                 ac = ac || new (window.AudioContext || window.webkitAudioContext)();
                 if (ac.state === 'suspended') { try { await ac.resume(); } catch (e) {} }
-                const chunks = chunkText(text);
+                const chunks = segments(text);
+                if (!chunks.length) return;
                 const an = ac.createAnalyser(); an.fftSize = 256; an.connect(ac.destination);
                 Shell.voiceAnalyser = an;        // avatar reads this while she speaks
-                let started = false;
-                let nextP = ttsBuf(chunks[0], mySeq, params).catch(() => null);
+                let started = false, gap = 0;
+                let nextP = ttsBuf(chunks[0].text, mySeq, params).catch(() => null);
                 for (let i = 0; i < chunks.length; i++) {
                     let buf; try { buf = await nextP; } catch (e) { buf = null; }
                     if (mySeq !== seq) return;                                  // cancelled
-                    if (i + 1 < chunks.length) nextP = ttsBuf(chunks[i + 1], mySeq, params).catch(() => null);
+                    if (i + 1 < chunks.length) nextP = ttsBuf(chunks[i + 1].text, mySeq, params).catch(() => null);
                     if (!buf) {
                         if (i === 0) { if (opts.onstart) opts.onstart(); _fallback(String(text), opts.onend); return; }
                         continue;
@@ -264,8 +285,9 @@
                         src.onended = () => { if (curSrc === src) curSrc = null; res(); };
                         curSrc = src;
                         if (!started) { started = true; if (opts.onstart) opts.onstart(); }  // avatar → speaking on first audio
-                        src.start();
+                        src.start(ac.currentTime + gap);   // scheduled on the audio clock, so ⏸ freezes the pause too
                     });
+                    gap = chunks[i].gap;
                     if (mySeq !== seq) return;
                 }
                 if (mySeq === seq) { Shell.voiceAnalyser = null; if (opts.onend) opts.onend(); }

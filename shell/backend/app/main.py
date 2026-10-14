@@ -17,7 +17,8 @@ import logging
 import os
 from contextlib  import asynccontextmanager
 from fastapi     import FastAPI, UploadFile, File, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import Response, HTMLResponse
+from urllib.parse import quote
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -126,6 +127,8 @@ async def public_config():
 # calls out to the internet.
 PIPER_URL   = os.getenv("PIPER_URL",   "http://piper:5000")
 WHISPER_URL = os.getenv("WHISPER_URL", "http://whisper:5000")
+KOKORO_URL  = os.getenv("KOKORO_URL",  "http://kokoro:8880")
+KOKORO_VOICE = os.getenv("KOKORO_VOICE", "bf_emma")   # British female; audition at :8880/web
 
 
 class TTSRequest(BaseModel):
@@ -140,7 +143,7 @@ class TTSRequest(BaseModel):
 async def voice_health():
     http = deps["http"]
     out = {}
-    for name, url in (("piper", PIPER_URL), ("whisper", WHISPER_URL)):
+    for name, url in (("kokoro", KOKORO_URL), ("piper", PIPER_URL), ("whisper", WHISPER_URL)):
         try:
             r = await http.get(f"{url}/health", timeout=5)
             out[name] = r.json() if r.status_code == 200 else {"ok": False, "status": r.status_code}
@@ -171,9 +174,58 @@ async def _piper_tts(payload: dict) -> Response:
     return Response(content=r.content, media_type="audio/wav")
 
 
+async def _kokoro_tts(text: str, voice: str | None, length_scale: float | None) -> Response | None:
+    """Kokoro (natural voice). None if it's down/errored → caller falls back to Piper."""
+    payload = {"model": "kokoro", "input": text, "voice": voice or KOKORO_VOICE,
+               "response_format": "wav", "speed": 1.0 / length_scale if length_scale else 1.0}
+    try:
+        r = await deps["http"].post(f"{KOKORO_URL}/v1/audio/speech", json=payload, timeout=60)
+    except Exception as exc:
+        log.warning("kokoro unavailable (%s) — falling back to piper", exc)
+        return None
+    if r.status_code != 200:
+        log.warning("kokoro error %s — falling back to piper", r.status_code)
+        return None
+    return Response(content=r.content, media_type="audio/wav")
+
+
+async def _tts(payload: dict) -> Response:
+    # Piper handles accents and explicit Piper voices ("en_GB-alba-medium" style);
+    # everything else goes to Kokoro first.
+    voice = payload.get("voice")
+    if not payload.get("accent") and not (voice and "-" in voice):
+        res = await _kokoro_tts(payload["text"], voice, payload.get("length_scale"))
+        if res:
+            return res
+        payload = {k: v for k, v in payload.items() if k != "voice"}   # Kokoro voice name means nothing to Piper
+    return await _piper_tts(payload)
+
+
+@app.get("/api/voice/audition", response_class=HTMLResponse)
+async def voice_audition():
+    """Listen to every English female Kokoro voice side by side (FastKoko's own picker is flaky)."""
+    try:
+        r = await deps["http"].get(f"{KOKORO_URL}/v1/audio/voices", timeout=5)
+        data = r.json()
+        names = [v["id"] if isinstance(v, dict) else v for v in data.get("voices", data)]
+    except Exception as exc:
+        raise HTTPException(503, f"kokoro unavailable: {exc}")
+    names = sorted({n for n in names if n[:3] in ("bf_", "af_")}, key=lambda n: (n[0] != "b", n))
+    sample = ("Good morning. Here's your brief for the last twelve hours. "
+              "Three stories stand out, and one of them needs your attention.")
+    rows = "".join(
+        f'<div style="margin:12px 0"><b>{n}</b>{" — current" if n == KOKORO_VOICE else ""}'
+        f'{"  · British" if n.startswith("b") else "  · American"}<br>'
+        f'<audio controls preload="none" src="/api/voice/tts?voice={quote(n)}&text={quote(sample)}"></audio></div>'
+        for n in names)
+    return ('<body style="background:#04050a;color:#d7e3ff;font-family:monospace;padding:28px;max-width:680px">'
+            '<h2 style="color:#18e0ff">RUNI // KOKORO VOICES</h2>'
+            f'<p style="color:#5f6a97">Pick one, then set KOKORO_VOICE=&lt;name&gt; in .env.</p>{rows}</body>')
+
+
 @app.post("/api/voice/tts")
 async def voice_tts_post(req: TTSRequest):
-    return await _piper_tts({k: v for k, v in req.dict().items() if v is not None})
+    return await _tts({k: v for k, v in req.dict().items() if v is not None})
 
 
 @app.get("/api/voice/tts")
@@ -188,7 +240,7 @@ async def voice_tts_get(text: str, voice: str | None = None, accent: str | None 
         payload["strength"] = strength
     if length_scale:
         payload["length_scale"] = length_scale
-    return await _piper_tts(payload)
+    return await _tts(payload)
 
 
 @app.post("/api/voice/stt")

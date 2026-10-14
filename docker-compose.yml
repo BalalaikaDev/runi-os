@@ -147,6 +147,8 @@ services:
       # gigs, presence). Without it the shell falls back to Ollama. The Agent ⚙
       # Settings UI (agent_config.json) also sets this and overrides env.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Runi's Kokoro voice — audition at http://localhost:3001/api/voice/audition
+      KOKORO_VOICE:      ${KOKORO_VOICE:-bf_emma}
       # ── Agent integrations (optional — can also be set via the ⚙ button in the UI) ──
       GITHUB_TOKEN:      ${GITHUB_TOKEN:-}
       ALPACA_API_KEY:    ${ALPACA_API_KEY:-}
@@ -354,6 +356,23 @@ services:
       PIPER_VOICE: ${PIPER_VOICE:-en_GB-alba-medium}
     volumes:
       - ./piper/app.py:/app/app.py:ro   # live-mount so accent tuning needs only a restart
+    restart: unless-stopped
+
+  # ── Runi voice (primary) — Kokoro-82M neural TTS on the GPU (Kokoro-FastAPI,
+  #    Apache-2.0). Far more natural than Piper; Piper stays as the fallback.
+  #    Reached by shell-backend at http://kokoro:8880. 8880/web = voice audition UI.
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-gpu:v0.9.0
+    container_name: runi-kokoro
+    ports:
+      - "127.0.0.1:8880:8880"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     restart: unless-stopped
 
   # ── Runi ears — local speech-to-text (faster-whisper). Model baked in → offline.

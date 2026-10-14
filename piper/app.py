@@ -39,7 +39,8 @@ def _synth_clean(text: str, voice: str, length_scale: float | None) -> bytes:
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
         out = tf.name
     try:
-        cmd = [PIPER_BIN, "--model", model, "--output_file", out]
+        # sentence_silence: a breath between sentences (piper's default 0.2 s runs them together)
+        cmd = [PIPER_BIN, "--model", model, "--output_file", out, "--sentence_silence", "0.3"]
         if length_scale:
             cmd += ["--length_scale", str(length_scale)]
         proc = subprocess.run(cmd, input=text.encode("utf-8"), capture_output=True, timeout=60)

@@ -28,7 +28,8 @@ Two generations coexist in one docker-compose stack:
 | voidaccess | runi-voidaccess | — (internal :7004) | Dark-web threat-intel (KatrielMoses/voidaccess) in **lightweight CLI mode** (SQLite, no Postgres/Next.js). Bundles its own Tor + a thin FastAPI wrapper (`voidaccess/server.py`) that shells out to `voidaccess investigate` → `voidaccess export --format json`. Heavy image (CPU torch + chromadb + spaCy). `VOIDACCESS_URL=http://voidaccess:7004`. Route: `POST /enrich/darkweb/voidaccess {query, depth, use_tor}`. Volume `voidaccess_data`. |
 | ollama | runi-ollama | 11434 | Local LLM fallback (default model llama3.2) |
 | ollama-init | runi-ollama-init | — | Pulls models on first start |
-| piper | runi-piper | — (internal) | Local text-to-speech (News brief / assistant read-aloud) |
+| kokoro | runi-kokoro | 8880 (`/web` audition UI) | Runi's primary voice: Kokoro-82M TTS on the GPU (Kokoro-FastAPI v0.9.0, Apache-2.0). `/api/voice/tts` tries it first; voice = `KOKORO_VOICE` env (default `bf_emma`). Added 2026-10-14 |
+| piper | runi-piper | 5051 (`/audition`) | Fallback TTS when Kokoro is down, plus the `accent=ru` path and explicit Piper voice names |
 | whisper | runi-whisper | — (internal) | Local speech-to-text (voice input) |
 | libretranslate | runi-libretranslate | 5000 | Translation for foreign-language news. **Opt-in** — behind the `translation` compose profile (`docker compose --profile translation up -d`); not in the default running set. |
 | _(host process)_ | claude bridge | 8088 | `shell/host-bridge/claude_bridge.py`, wraps `claude -p` — NOT in Docker |

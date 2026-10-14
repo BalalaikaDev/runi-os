@@ -55,7 +55,37 @@ window.NewsView = (function () {
         llmEngine:       null,     // 'claude' | 'ollama' | null — active brief engine
         storiesMode:     false,    // group article list into clustered stories
         watchlist:       [],
+        briefMd:         null,     // last generated brief (markdown); null = none yet
+        briefBusy:       false,    // a brief is being generated right now
     };
+
+    // Runi answers in her own words when there's nothing to read, instead of reading
+    // the UI placeholder aloud. A few phrasings each so it doesn't sound canned.
+    const RUNI_LINES = {
+        noBrief: [
+            "There's no brief yet. Hit Brief and I'll pull together the last {w}.",
+            "I haven't written a brief for this window yet. Press Brief and I'll get on it.",
+            "Nothing to read out yet. Generate a brief first, and I'll walk you through it.",
+        ],
+        briefBusy: [
+            "I'm still writing the brief. Give me a moment.",
+            "Almost there, I'm still putting the brief together.",
+        ],
+        briefFailed: [
+            "The last brief didn't come through, so there's nothing to read. Want to try Brief again?",
+        ],
+        nothingSaid: [
+            "I haven't said anything yet. Ask me something, or hit Brief for a rundown.",
+            "Nothing to replay yet. Try asking me about today's news.",
+        ],
+    };
+    function runiSay(key) {
+        const opts = RUNI_LINES[key];
+        const w = state.windowH >= 24 && state.windowH % 24 === 0
+            ? (state.windowH === 24 ? 'day' : `${state.windowH / 24} days`)
+            : `${state.windowH} hours`;
+        speak(opts[Math.floor(Math.random() * opts.length)].replace('{w}', w), { replay: false });
+    }
 
     // ── Leaflet lazy-load ──────────────────────────────────────────────
     async function ensureLeaflet() {
@@ -534,6 +564,7 @@ window.NewsView = (function () {
         }[state.llmEngine] || '';
         if (body) body.innerHTML = `<span class="news-dim">⏳ Generating brief${waitMsg}…</span>`;
         if (btn)  { btn.disabled = true; btn.textContent = '⏳…'; }
+        state.briefBusy = true; state.briefMd = null; state.briefFailed = false;
         try {
             const q = new URLSearchParams({ window: state.windowH });
             if (force) q.set('force', 'true');
@@ -544,10 +575,13 @@ window.NewsView = (function () {
             const headBadge = document.getElementById('news-brief-engine');
             if (headBadge) headBadge.innerHTML = engineBadge(data.engine);
             if (body) body.innerHTML = renderMarkdown(md);
+            if (data.brief) state.briefMd = md;
             if (state.ttsOn) speak(stripMarkdown(md));
         } catch (e) {
+            state.briefFailed = true;
             if (body) body.innerHTML = `<span class="news-dim">Brief failed: ${escapeHtml(e.message)}</span>`;
         } finally {
+            state.briefBusy = false;
             if (btn) { btn.disabled = false; btn.textContent = '🧠 Brief'; }
         }
     }
@@ -743,11 +777,11 @@ window.NewsView = (function () {
         if (s) { s.disabled = !active; }
     }
 
-    function speak(text) {
+    function speak(text, opts) {
         if (!text) return;
         // Runi's voice is now the shared Shell.speak → local Piper neural TTS
         // (with a browser-speechSynthesis fallback baked into Shell.speak itself).
-        state.lastSpoken = text;                    // for the ▶ replay button
+        if (opts?.replay !== false) state.lastSpoken = text;   // for the ▶ replay button (not help lines)
         state.ttsState = 'playing';
         _updateBriefControls();
         _updateRuniCtrls();
@@ -1031,15 +1065,15 @@ window.NewsView = (function () {
                      (m) => m + '. ')
 
             // ── Abbreviation expansion ──────────────────────────────────
-            .replace(/\bU\.S\.\b/g, 'the United States')
-            .replace(/\bU\.K\.\b/g, 'the United Kingdom')
-            .replace(/\bE\.U\.\b/g, 'the European Union')
-            .replace(/\bU\.N\.\b/g, 'the United Nations')
-            .replace(/\bNATO\b/g, 'NATO')   // acronym: TTS reads letter-by-letter anyway
-            .replace(/\be\.g\.\b/gi, 'for example,')
-            .replace(/\bi\.e\.\b/gi, 'that is,')
-            .replace(/\betc\.\b/gi, 'and so on.')
-            .replace(/\bvs\.\b/gi, 'versus')
+            // (?!\w) not \b after a dot: \b can't match between "." and a space.
+            .replace(/\b(?:the )?U\.S\.(?!\w)/gi, 'the United States')
+            .replace(/\b(?:the )?U\.K\.(?!\w)/gi, 'the United Kingdom')
+            .replace(/\b(?:the )?E\.U\.(?!\w)/gi, 'the European Union')
+            .replace(/\b(?:the )?U\.N\.(?!\w)/gi, 'the United Nations')
+            .replace(/\be\.g\.(?!\w)/gi, 'for example,')
+            .replace(/\bi\.e\.(?!\w)/gi, 'that is,')
+            .replace(/\betc\.(?!\w)/gi, 'and so on.')
+            .replace(/\bvs\.(?!\w)/gi, 'versus')
             .replace(/\bDr\.\s/g, 'Doctor ')
             .replace(/\bMr\.\s/g, 'Mister ')
             .replace(/\bMrs\.\s/g, 'Missus ')
@@ -1057,10 +1091,12 @@ window.NewsView = (function () {
             .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
 
             // ── Cleanup ─────────────────────────────────────────────────
-            .replace(/\n+/g, ' ')
-            .replace(/\s+/g, ' ')
-            // Collapse multiple consecutive punctuation
-            .replace(/([.!?])\s*[.!?]+\s*/g, '$1 ')
+            // Keep line/paragraph breaks: Shell.speak turns them into real pauses.
+            .replace(/[ \t]+/g, ' ')
+            .replace(/ *\n */g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            // Collapse multiple consecutive punctuation (same line only)
+            .replace(/([.!?])[ \t]*[.!?]+/g, '$1')
             .trim();
     }
 
@@ -1108,8 +1144,9 @@ window.NewsView = (function () {
             ov.addEventListener('click', e => { if (e.target === ov) closeOverlays(); }));
         loadWatchlist();
         document.getElementById('news-brief-play') ?.addEventListener('click', () => {
-            const body = document.getElementById('news-brief-body');
-            if (body) speak(stripMarkdown(body.innerText || body.textContent || ''));
+            if (state.briefBusy)        return runiSay('briefBusy');
+            if (state.briefMd)          return speak(stripMarkdown(state.briefMd));
+            runiSay(state.briefFailed ? 'briefFailed' : 'noBrief');
         });
         document.getElementById('news-brief-pause')?.addEventListener('click', briefPause);
         document.getElementById('news-brief-stop') ?.addEventListener('click', briefStop);
@@ -1179,6 +1216,8 @@ window.NewsView = (function () {
                 window.RuniAvatar?.setState('speaking');
             } else if (state.lastSpoken) {
                 speak(state.lastSpoken);
+            } else {
+                runiSay('nothingSaid');
             }
         });
         document.getElementById('runi-pause')?.addEventListener('click', () => {
