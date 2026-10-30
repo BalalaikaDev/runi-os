@@ -55,4 +55,5 @@ sections over appending duplicates.
 - Docker Desktop/WSL quirks: WSLService can end up disabled; orphaned AF_UNIX sockets
   crash-loop the engine (see user memory `env_docker_wsl`).
 - Commit style: `Module: short description` (e.g. `News: media lean/ownership + …`).
-- `ruvector.db` files scattered around are Ruflo plugin artifacts, not app data.
+- `ruvector.db` / `agentdb.rvf*` files are leftovers of the Ruflo plugin (uninstalled
+  2026-10-30), not app data — gitignored, safe to move to `~\archive\`.

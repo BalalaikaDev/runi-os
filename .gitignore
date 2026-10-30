@@ -68,3 +68,8 @@ NEW/
 # ── Eval harness generated reports ───────────────────────────────
 eval/report.md
 eval/report.json
+
+# tool clutter (graphify output, Ruflo leftovers, artifact scratch)
+graphify-out/
+agentdb.rvf*
+.artifact-tmp/

@@ -54,6 +54,9 @@ needs a token/key, not just the bridge.
   Start via `start-claude-bridge.bat` or `python claude_bridge.py`; listens on
   **127.0.0.1:8088** (loopback since 2026-10-30 — it used to bind 0.0.0.0, exposing the Claude
   login to the LAN; Docker Desktop still reaches loopback via `host.docker.internal`).
+- Calls run `claude -p --setting-sources project,local --disable-slash-commands
+  --strict-mcp-config` so the user's plugins/hooks/MCP don't load (2026-10-30: ~27% less
+  context, ~4-7x cheaper per call). `--bare` is NOT usable — it ignores the subscription login.
 - **Autostart (2026-10-08):** Startup-folder shortcut `Claude Bridge.lnk` runs it hidden via
   `pythonw.exe` at logon. Child `claude` calls use `CREATE_NO_WINDOW` so nothing flashes.
   Stop: kill the `pythonw.exe` whose command line contains `claude_bridge.py`.

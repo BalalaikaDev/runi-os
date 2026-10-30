@@ -27,14 +27,24 @@ its own merits instead of inheriting the author's assumptions.
   user one question before convening — a council reviewing the wrong goal is wasted tokens.
 - Tiny changes (typo, one-line config, docs only) don't need the council; say so and offer
   a single quick review instead.
+- **Size the panel** (each seat costs ~90k tokens): diff under ~50 changed lines →
+  **Architect + Security** only; otherwise all four.
+- Put anything you already found (e.g. during `verify-fieldwork`) in the brief as
+  "Already known — don't re-report".
 
-## 2. Convene — all four in ONE message, in parallel (Agent tool)
+## 2. Convene — the chosen seats in ONE message, in parallel (Agent tool)
 
 Every reviewer prompt starts with the brief, then: *"Read `CLAUDE.md` and the relevant
 `docs/kb/` file first. Read the connected code, not only the diff. Do not edit anything.
 Return at most 6 findings, each: severity (blocker / should-fix / nit), file:line, the
 problem in one sentence, the concrete fix. If you find nothing, say so — don't invent
-issues."* Then the seat-specific mandate:
+issues. Stay in your lane — if something belongs to another seat (see 'Not yours'), skip
+it."* Then the seat-specific mandate and its **Not yours** line:
+
+- Architect — not yours: input size limits, test coverage, line-count/bloat.
+- Security — not yours: dead code, docs accuracy, UI regressions without a security angle.
+- Ponytail — not yours: security, missing validation, tests.
+- Ops/Test — not yours: architecture fit, prompt/LLM safety, bloat.
 
 | Seat | `subagent_type` | Mandate |
 |---|---|---|
@@ -68,3 +78,4 @@ note both seats), drop anything you can disprove by reading the code, then outpu
 
 ## Gotchas
 <!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->
+- First run (2026-10-30, Identity Forge): 4 seats ≈ 380k tokens; Security caught the bridge on 0.0.0.0 (live netstat) — keep that seat checking the running host, not just the diff. 3 seats duplicated "Random option removed" and "no size limits" → added the Not-yours lines.

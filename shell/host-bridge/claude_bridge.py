@@ -86,7 +86,11 @@ def _run_claude(system: str, prompt: str, model: str | None) -> str:
     if not _CLI:
         raise RuntimeError("claude CLI not found on PATH — install Claude Code and log in")
 
-    cmd = [_CLI, "-p", "--output-format", "json", "--max-turns", "1"]
+    # Skip the user's plugins/hooks/MCP (ponytail, claude-mem…): ~4-7x cheaper per call.
+    # Not --bare: it ignores the subscription login ("Not logged in").
+    cmd = [_CLI, "-p", "--output-format", "json", "--max-turns", "1",
+           "--setting-sources", "project,local", "--disable-slash-commands",
+           "--strict-mcp-config"]
     if system:
         cmd += ["--append-system-prompt", system]
     if model:

@@ -28,3 +28,5 @@ Stop and report at the first step that fails; never commit a red or unreviewed c
 
 ## Gotchas
 <!-- One line per non-obvious trap hit while working in this area (date it). -->
+- `/go` only shows up as a command in chats started after this skill existed; in an older chat, read this file and follow the steps by hand. (2026-10-30)
+- Step 2 often starts with Docker down: the logon launcher `DockerCleanStart.vbs` points at a missing `startup.ps1` — start Docker Desktop directly (see `fieldwork-stack-ops`). (2026-10-30)
