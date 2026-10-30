@@ -120,3 +120,4 @@ derived nodes exist with provenance (`via`/`confidence`/`found_at`).
 
 ## Gotchas
 <!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->
+- pwsh 7 + `curl.exe -d "{\"a\":1}"` sends literal backslashes → 422 `detail`. POST JSON with `Invoke-RestMethod -Body ($obj | ConvertTo-Json)` (UTF-8 bytes for non-ASCII) or Python. (2026-10-30)

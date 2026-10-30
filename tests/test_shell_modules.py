@@ -58,8 +58,7 @@ def test_identity_generate_honors_pinned_details(client):
             {"field": "trait", "value": "vegan ex-paramedic"},
         ],
     }, timeout=120.0)
-    if r.status_code >= 500:
-        pytest.skip(f"identity generate upstream unavailable ({r.status_code})")
+    # No 5xx skip: _backstory swallows LLM failures, so a 500 here is a real crash.
     assert r.status_code == 200, r.text[:200]
     p = r.json()
     # Structured overrides win over the random generator (deterministic — no LLM).

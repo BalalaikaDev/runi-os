@@ -61,9 +61,6 @@ window.IdentityView = (() => {
         }))
         .filter(d => d.value);
 
-    const fmtDetail = (d) => (d.field === 'trait' || d.field === 'other')
-        ? d.value : `${d.field}: ${d.value}`;
-
     function renderPersona(p) {
         current = p;
         const el = document.getElementById('idf-persona');
@@ -71,9 +68,7 @@ window.IdentityView = (() => {
         const engine = p.backstory_engine === 'claude' || p.backstory_engine === 'claude-code'
             ? '<span class="idf-eng idf-eng-ai">Claude</span>'
             : `<span class="idf-eng">${esc(p.backstory_engine || '')}</span>`;
-        const pinned = (p.requested_details && p.requested_details.length)
-            ? p.requested_details.map(fmtDetail)
-            : (p.constraints || []);
+        const pinned = p.constraints || [];  // name/age/city already show in the header
         const pinnedBlock = pinned.length
             ? `<div class="idf-block"><div class="idf-lbl">PINNED DETAILS</div><div class="idf-chips">${chips(pinned, 'c-detail')}</div></div>`
             : '';

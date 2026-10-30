@@ -1,6 +1,6 @@
 # Shell modules
 
-_Last verified: 2026-08-23._ Backend: `shell/backend/app/modules/<id>/`;
+_Last verified: 2026-10-30._ Backend: `shell/backend/app/modules/<id>/`;
 frontend: `shell/frontend/modules/<id>/`. All routes mount under `/api/<id>/`.
 
 ## fieldwork (iframe)
@@ -158,10 +158,13 @@ Stores `Persona` nodes.
 `details` is a list of user-pinned personal details (`{field,value}`, field ∈
 `name|age|city|occupation|trait|other`) added via the frontend's **"Add personal
 detail"** control. Structured fields (name/age/city/occupation) override the random
-generator — a single-token name → mononym, name drives usernames/emails/avatar —
-and everything is fed to the backstory prompt as REQUIRED DETAILS the LLM must
-honor. Free-form `trait`/`other` values persist on the persona as a `constraints`
-string array.
+generator — a single-token name → mononym, name drives usernames/emails/avatar.
+`age` accepts "41" or a year ("born 1990"); ages clamp to 18–90. Free-form
+`trait`/`other` (and unknown fields, as `"field: value"`) become `constraints`: sent to
+the backstory LLM inside `<details>` as data (never overriding the fictional-only rule)
+and persisted on the persona. Limits: ≤12 rows, field ≤32 chars, value ≤500 (else 422).
+`POST /personas` rebuilds `avatar_svg` server-side (client SVG is never stored).
+Generate/save/delete write `AuditLog` nodes.
 
 ## Adding a module (checklist)
 
