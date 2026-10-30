@@ -22,6 +22,48 @@ window.IdentityView = (() => {
     const chips = (arr, cls) => (arr || []).map(v =>
         `<button class="idf-chip ${cls}" data-copy="${esc(v)}" title="Click to copy">${esc(v)}</button>`).join('');
 
+    // ── Personal-detail rows (user-pinned constraints fed to the generator + AI) ──
+    const DETAIL_FIELDS = [
+        ['name', 'Name'], ['age', 'Age'], ['city', 'City'],
+        ['occupation', 'Occupation'], ['trait', 'Trait'], ['other', 'Other'],
+    ];
+    const DETAIL_PH = {
+        name: 'e.g. Alex Rivera', age: 'e.g. 34', city: 'e.g. Lisbon',
+        occupation: 'e.g. marine biologist', trait: 'e.g. vegan, ex-army, shy',
+        other: 'anything the AI should know',
+    };
+
+    function addDetailRow(field = 'other', value = '') {
+        const wrap = document.getElementById('idf-details');
+        if (!wrap) return;
+        const row = document.createElement('div');
+        row.className = 'idf-detail-row';
+        const opts = DETAIL_FIELDS.map(([v, l]) =>
+            `<option value="${v}"${v === field ? ' selected' : ''}>${l}</option>`).join('');
+        row.innerHTML = `
+          <select class="idf-detail-field">${opts}</select>
+          <input class="idf-detail-value" type="text" value="${esc(value)}">
+          <button class="idf-detail-del idf-icon" type="button" title="Remove">✕</button>`;
+        const sel = row.querySelector('.idf-detail-field');
+        const inp = row.querySelector('.idf-detail-value');
+        const setPh = () => { inp.placeholder = DETAIL_PH[sel.value] || 'value'; };
+        sel.addEventListener('change', setPh); setPh();
+        row.querySelector('.idf-detail-del').addEventListener('click', () => row.remove());
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') generate(); });
+        wrap.appendChild(row);
+        inp.focus();
+    }
+
+    const collectDetails = () => [...document.querySelectorAll('#idf-details .idf-detail-row')]
+        .map(r => ({
+            field: r.querySelector('.idf-detail-field').value,
+            value: r.querySelector('.idf-detail-value').value.trim(),
+        }))
+        .filter(d => d.value);
+
+    const fmtDetail = (d) => (d.field === 'trait' || d.field === 'other')
+        ? d.value : `${d.field}: ${d.value}`;
+
     function renderPersona(p) {
         current = p;
         const el = document.getElementById('idf-persona');
@@ -29,6 +71,12 @@ window.IdentityView = (() => {
         const engine = p.backstory_engine === 'claude' || p.backstory_engine === 'claude-code'
             ? '<span class="idf-eng idf-eng-ai">Claude</span>'
             : `<span class="idf-eng">${esc(p.backstory_engine || '')}</span>`;
+        const pinned = (p.requested_details && p.requested_details.length)
+            ? p.requested_details.map(fmtDetail)
+            : (p.constraints || []);
+        const pinnedBlock = pinned.length
+            ? `<div class="idf-block"><div class="idf-lbl">PINNED DETAILS</div><div class="idf-chips">${chips(pinned, 'c-detail')}</div></div>`
+            : '';
         el.style.display = '';
         el.innerHTML = `
           <div class="idf-p-head">
@@ -47,6 +95,7 @@ window.IdentityView = (() => {
           <div class="idf-block"><div class="idf-lbl">USERNAMES</div><div class="idf-chips">${chips(p.usernames, 'c-user')}</div></div>
           <div class="idf-block"><div class="idf-lbl">EMAIL PATTERNS</div><div class="idf-chips">${chips(p.email_suggestions, 'c-mail')}</div></div>
           <div class="idf-block"><div class="idf-lbl">INTERESTS</div><div class="idf-chips">${chips(p.interests, 'c-int')}</div></div>
+          ${pinnedBlock}
           <div class="idf-block"><div class="idf-lbl">BACKSTORY ${engine}</div><div class="idf-story">${esc(p.backstory)}</div></div>
           <p class="idf-disc">${esc(p.disclaimer || '')}</p>`;
 
@@ -60,11 +109,12 @@ window.IdentityView = (() => {
 
     async function generate() {
         const btn = document.getElementById('idf-generate');
+        const ageVal = parseInt(document.getElementById('idf-age').value, 10);
         const body = {
             locale: document.getElementById('idf-locale').value || null,
             gender: document.getElementById('idf-gender').value || null,
-            age_min: parseInt(document.getElementById('idf-agemin').value, 10) || 22,
-            age_max: parseInt(document.getElementById('idf-agemax').value, 10) || 48,
+            age: Number.isFinite(ageVal) ? ageVal : null,   // blank → random
+            details: collectDetails(),
         };
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Forging…'; }
         const el = document.getElementById('idf-persona');
@@ -126,6 +176,7 @@ window.IdentityView = (() => {
             locales.forEach(l => { const o = document.createElement('option'); o.value = l.code; o.textContent = l.label; sel.appendChild(o); });
         } catch (e) { /* random still works */ }
         document.getElementById('idf-generate')?.addEventListener('click', generate);
+        document.getElementById('idf-add-detail')?.addEventListener('click', () => addDetailRow());
         loadSaved();
     }
 

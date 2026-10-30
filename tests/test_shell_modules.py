@@ -45,6 +45,47 @@ def test_news_articles_multi_country(client):
         assert {"GB", "US"} & set(a["countries"]), a["countries"]
 
 
+# ── Identity Forge ────────────────────────────────────────────────────────────
+
+@pytest.mark.network  # /generate writes a backstory via the LLM (or template fallback)
+def test_identity_generate_honors_pinned_details(client):
+    r = client.post(SHELL_API + "/api/identity/generate", json={
+        "seed": "smoke-1",
+        "details": [
+            {"field": "name", "value": "Alex Rivera"},
+            {"field": "age", "value": "41"},
+            {"field": "city", "value": "Lisbon"},
+            {"field": "trait", "value": "vegan ex-paramedic"},
+        ],
+    }, timeout=120.0)
+    if r.status_code >= 500:
+        pytest.skip(f"identity generate upstream unavailable ({r.status_code})")
+    assert r.status_code == 200, r.text[:200]
+    p = r.json()
+    # Structured overrides win over the random generator (deterministic — no LLM).
+    assert p["full_name"] == "Alex Rivera", p.get("full_name")
+    assert p["age"] == 41, p.get("age")
+    assert p["city"] == "Lisbon", p.get("city")
+    # Realistic handles: 5 distinct, non-empty (they intentionally need NOT contain
+    # the clean name). Free-form trait persists as a constraint.
+    users = p.get("usernames", [])
+    assert len(users) == 5 and len(set(users)) == 5 and all(users), users
+    assert "vegan ex-paramedic" in p.get("constraints", []), p.get("constraints")
+
+
+@pytest.mark.network
+def test_identity_generate_non_latin_name(client):
+    # A Cyrillic name cleans to "" — emails/handles must not degrade to "@gmail.com" / "80".
+    r = client.post(SHELL_API + "/api/identity/generate", json={
+        "seed": "smoke-2", "details": [{"field": "name", "value": "Дмитрий Иванов"}],
+    }, timeout=120.0)
+    assert r.status_code == 200, r.text[:200]
+    p = r.json()
+    assert p["full_name"] == "Дмитрий Иванов"
+    assert all(not u.isdigit() for u in p["usernames"]), p["usernames"]
+    assert all(e.split("@")[0] for e in p["email_suggestions"]), p["email_suggestions"]
+
+
 # ── Markets (hits Yahoo server-side → network-dependent) ──────────────────────
 
 @pytest.mark.network

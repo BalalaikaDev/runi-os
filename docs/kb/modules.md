@@ -1,11 +1,11 @@
 # Shell modules
 
-_Last verified: 2026-07-11._ Backend: `shell/backend/app/modules/<id>/`;
+_Last verified: 2026-08-23._ Backend: `shell/backend/app/modules/<id>/`;
 frontend: `shell/frontend/modules/<id>/`. All routes mount under `/api/<id>/`.
 
 ## fieldwork (iframe)
 
-Wrapper around the legacy app; the shell injects `FIELDWORK_FRONT` as the iframe URL.
+Wrapper around the legacy app; the shell injects `RUNI_FRONT` as the iframe URL.
 Cross-frame messaging via `postMessage` (`shell:event` / `module:event`). No backend routes.
 
 ## news — "News & Brief"
@@ -47,12 +47,29 @@ in `shell/frontend/index.html`. The model is `modules/vendor/models/runi.vrm`, V
 amplitude, blink/breath/sway procedural, hair via spring bones. To swap the character,
 replace `runi.vrm` with any VRM (e.g. one edited in VRoid Studio).
 
-## markets
+## markets — "Trading Desk"
 
-Stock & crypto dashboard. Equities proxied server-side through Yahoo Finance (CORS);
-crypto fetched client-side from CoinGecko. Includes risk/return ratios, composite score,
-crypto screener, and LLM analysis of cards. Alpaca **paper trading** integration
-(`ALPACA_*` env, defaults to paper-api.alpaca.markets).
+**Front-of-house for two backend modules.** As of the 2026-08-22 merge (`f16d39a`) the
+frontend `markets` module is relabelled **"Trading Desk"** (🖥) and absorbs the old
+standalone Quant tab. One module, one **left sidebar** (Fieldwork-style grouped nav) with
+four groups:
+
+- **Markets** — Watchlist / Portfolio / Screener
+- **Research** — AI Analysis / Deep Research
+- **Strategy Lab** — Compose / Backtest / Library (the folded-in quant UI; calls
+  `/api/quant/*`, see the `quant` section below)
+- **Broker** — Account, now **read-only** (manual Portfolio tracking kept; order form removed)
+
+The sidebar reuses a generic `switchTab` (buttons `.mkt-tab`/`data-tab`, panes
+`.mkt-pane`/`#markets-<tab>-pane`). The three line charts (equity curve, AI-analysis,
+portfolio) render through a shared **`TDChart`** canvas helper at the top of `view.js`
+(axes + gridlines + tick labels, legend, hover crosshair/tooltip, DPR-aware).
+
+Backend module id is still `markets` (backend label "Markets", 📈); it serves the market
+data. Equities proxied server-side through Yahoo Finance (CORS); crypto fetched
+client-side from CoinGecko. Includes risk/return ratios, composite score, crypto screener,
+and LLM analysis of cards. Alpaca integration is **paper-only and read-only** (`ALPACA_*`
+env, defaults to paper-api.alpaca.markets).
 
 `GET /indicators` returns a `ratios` block (1m/3m/6m/1y returns, 30d volatility, Sharpe,
 max drawdown, 52w distance, 0-100 `tech_score` + BUY/HOLD/SELL verdict). `GET /screener`
@@ -61,10 +78,34 @@ takes `?asset=stocks|crypto` and sorts by tech_score. Watchlist cards are click-
 
 Endpoints: `GET /quote`, `GET /search`, `GET /sparklines`, `GET /indicators`,
 `POST /analyze` (LLM), `GET /screener`, `GET /overview`, `GET /alpaca/account`,
-`GET /alpaca/positions`, `POST /alpaca/order`, `GET /research/contracts`, `GET /macro`,
-`POST /research/analyze`.
+`GET /alpaca/positions`, `GET /research/contracts`, `GET /macro`,
+`POST /research/analyze`. `POST /alpaca/order` is kept as an explicit **403 stub** —
+order placement is disabled (broker view is read-only), not removed, so the route is
+discoverable.
 
 Frontend `view.js` is ~108 KB — the heaviest UI in the repo.
+
+## quant
+
+**Headless backend** (no nav tab of its own — its UI is the Trading Desk's Strategy Lab
+group above). "Describe a trading strategy in plain English; Claude writes it as a
+NautilusTrader strategy and backtests it on historical data. **Research only — no live
+trading.**"
+
+`routes.py` is a thin proxy to the **`quant-engine`** sibling container (`QUANT_ENGINE_URL`,
+:7005 — NautilusTrader 1.231 + FastAPI wrapper; pandas pinned <3 for Nautilus's Cython bar
+wrangler) plus a small saved-strategy JSON store at `/tmp/quant_strategies.json`.
+
+Endpoints: `GET /engine` (engine health passthrough), `GET /builtins` (built-in templates),
+`POST /generate` (NL → Claude fills a fixed Nautilus template; `QUANT_MODEL` env, default
+`claude-haiku-4-5-20251001`), `POST /validate` (compile + `build_strategy` contract check),
+`POST /backtest` (symbol/interval/bars → metrics + equity curve on live ccxt OHLCV;
+needs ≥2 closed trades for a curve to render), and the saved-strategy CRUD
+`GET|POST /strategies`, `DELETE /strategies/{sid}`.
+
+The safety wall: the engine wires only `BacktestEngine` — no live venue/adapter/key. See
+`project_tools_backlog` (Track 4) for the build history and the VibeTrading→NautilusTrader
+re-scope.
 
 ## agent
 
@@ -108,9 +149,19 @@ username + email-handle suggestions, occupation, interests, an AI-written backst
 Guardrails: synthetic only (backstory prompt forbids resembling real people); **no**
 government IDs / SSN / financial numbers are generated; avatars are abstract, not photos.
 
-Endpoints: `GET /locales`, `POST /generate` (`{locale?,gender?,age_min,age_max,seed?}`),
+Endpoints: `GET /locales`,
+`POST /generate` (`{locale?,gender?,age?,seed?,details?}`; `age` is a single
+specific age, omit → random; `age_min/age_max` still accepted as a fallback range),
 `GET /personas`, `POST /personas` (`{persona,label?}`), `DELETE /personas/{id}`.
 Stores `Persona` nodes.
+
+`details` is a list of user-pinned personal details (`{field,value}`, field ∈
+`name|age|city|occupation|trait|other`) added via the frontend's **"Add personal
+detail"** control. Structured fields (name/age/city/occupation) override the random
+generator — a single-token name → mononym, name drives usernames/emails/avatar —
+and everything is fed to the backstory prompt as REQUIRED DETAILS the LLM must
+honor. Free-form `trait`/`other` values persist on the persona as a `constraints`
+string array.
 
 ## Adding a module (checklist)
 

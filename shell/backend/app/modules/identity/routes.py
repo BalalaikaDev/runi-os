@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -69,18 +70,75 @@ def _rng(seed: str | None) -> random.Random:
     return random.Random(seed) if seed else random.Random()
 
 
-def _handles(first: str, last: str, r: random.Random) -> list[str]:
-    f, l = first.lower(), last.lower()
-    n = r.randint(2, 99)
-    pool = [f"{f}.{l}", f"{f}{l}", f"{f}_{l}", f"{f[0]}{l}{n}", f"{f}{l}{n}",
-            f"{f}_{l}{r.randint(1,9)}{r.randint(0,9)}", f"{l}.{f}", f"the{f}{l}"]
-    r.shuffle(pool)
-    return pool[:5]
+# Word pools for realistic, non-obvious handles (real people rarely use a clean
+# full name — they use nicknames, interests, or abstract word+number combos).
+HANDLE_ADJ = ["quiet", "neon", "urban", "lofi", "rusty", "midnight", "amber", "hazy",
+              "stray", "offbeat", "paper", "electric", "salted", "north", "wired",
+              "velvet", "copper", "silent", "dusty", "cosmic", "feral", "plush"]
+HANDLE_NOUN = ["fox", "drifter", "comet", "harbor", "pixel", "cactus", "otter", "circuit",
+               "meridian", "willow", "ember", "raven", "atlas", "koi", "transit", "beacon",
+               "moth", "gecko", "signal", "orchard", "vector", "static", "dune", "finch"]
 
 
-def _email_locals(first: str, last: str, r: random.Random) -> list[str]:
-    f, l = first.lower(), last.lower()
-    return list(dict.fromkeys([f"{f}.{l}", f"{f}{l}{r.randint(10,99)}", f"{f[0]}{l}"]))[:3]
+def _clean(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def _handles(first: str, last: str, r: random.Random,
+             interests: list[str] | None = None) -> list[str]:
+    """Generate 5 varied, realistic usernames — mostly NOT the clean real name.
+    Mixes name fragments, an interest word, and abstract adjective+noun handles."""
+    f = _clean(first)
+    l = _clean(last)
+    fi = f[:1]
+    nick = f[: r.randint(3, len(f))] if len(f) > 3 else f
+    intr = _clean(r.choice(interests)) if interests else ""
+
+    d2 = lambda: str(r.randint(2, 99))
+    d4 = lambda: str(r.randint(100, 9999))
+    yy = lambda: str(r.randint(71, 99))
+    adj = lambda: r.choice(HANDLE_ADJ)
+    noun = lambda: r.choice(HANDLE_NOUN)
+    sep = lambda: r.choice(["", "_", "."])
+
+    # Candidate builders, weighted toward opaque handles over clean names.
+    builders = [
+        lambda: f"{adj()}{sep()}{noun()}",                       # quiet_fox
+        lambda: f"{noun()}{d4()}",                               # comet4417
+        lambda: f"{adj()}{noun()}{yy()}",                        # neondrifter88
+        lambda: f"{f}{sep()}{noun()}",                           # alex_koi
+        lambda: f"{nick}{d2()}",                                 # charl47
+        lambda: (f"{intr}{d2()}" if intr else f"{noun()}{d2()}"),   # cycling22
+        lambda: (f"{f}{sep()}{intr}" if intr else f"{fi}{l or noun()}{yy()}"),  # alex_cycling
+        lambda: (f"{fi}{l}{d2()}" if l else f"{f}{d4()}"),       # jmingus42
+        lambda: f"{adj()}{sep()}{intr or noun()}",              # rusty_kayak
+        lambda: f"{nick}{sep()}{noun()}",                        # char_raven
+    ]
+    r.shuffle(builders)
+    out: list[str] = []
+    for b in builders:
+        h = b().strip("._")
+        if h and not h.isdigit() and h not in out:  # empty name parts can leave bare digits
+            out.append(h)
+        if len(out) == 5:
+            break
+    return out
+
+
+def _email_locals(first: str, last: str, r: random.Random,
+                  handles: list[str] | None = None) -> list[str]:
+    """Two name-based locals + one that matches an actual handle (emails often
+    mirror a username), so the suggestions read as one coherent identity."""
+    f, l = _clean(first), _clean(last)
+    if not f:  # non-Latin name cleans to "" — mirror handles instead of "@gmail.com"
+        return list(dict.fromkeys(handles or []))[:3]
+    if l:
+        cand = [f"{f}.{l}", f"{f}{l}{r.randint(10,99)}"]
+    else:
+        cand = [f, f"{f}{r.randint(10,99)}"]
+    if handles:
+        cand.append(r.choice(handles))
+    return list(dict.fromkeys(cand))[:3]
 
 
 PALETTE = ["#18e0ff", "#ff2e97", "#c6ff2e", "#00ff9c", "#a86cff", "#fce94f", "#ff8a3c"]
@@ -118,27 +176,70 @@ async def _backstory(deps, p: dict) -> tuple[str, str]:
         "and never invent sensitive identifiers (IDs, financial data). Write a plausible "
         "3-4 sentence third-person backstory: origin, work, a hobby, and one believable online "
         "habit that makes the persona credible. Neutral, unremarkable, forgettable. "
+        "If REQUIRED DETAILS are provided, the backstory MUST be consistent with every one of "
+        "them and weave them in naturally (without contradicting the name/age/city/occupation given). "
         "Output ONLY the backstory prose — no heading, no markdown, no preamble."
     )
-    user = (f"{p['full_name']}, {p['age']}, {p['gender']}, {p['occupation']} in {p['city']}, "
-            f"{p['country']}. Interests: {', '.join(p['interests'])}.")
+    lines = [f"{p['full_name']}, {p['age']}, {p['gender']}, {p['occupation']} in {p['city']}, "
+             f"{p['country']}. Interests: {', '.join(p['interests'])}."]
+    if p.get("constraints"):
+        lines.append("REQUIRED DETAILS (must be reflected): " + "; ".join(p["constraints"]))
+    user = " ".join(lines)
     try:
         text, engine = await claude_complete(system=system, user=user, http=deps["http"], max_tokens=350)
         return text.strip(), engine
     except NoClaudeError:
+        extra = (" Notable: " + "; ".join(p["constraints"]) + ".") if p.get("constraints") else ""
         return (f"{p['full_name']} is a {p['age']}-year-old {p['occupation']} based in {p['city']}, "
                 f"{p['country']}. Keeps a low profile online, mostly lurking in communities around "
-                f"{p['interests'][0]} and {p['interests'][1]}. Unremarkable footprint — the point."), "template"
+                f"{p['interests'][0]} and {p['interests'][1]}.{extra} Unremarkable footprint — the point."), "template"
     except Exception:
         return "(backstory unavailable)", "none"
+
+
+class Detail(BaseModel):
+    # field: name | age | city | occupation | trait | other
+    field: str = "other"
+    value: str = ""
 
 
 class GenReq(BaseModel):
     locale: str | None = None
     gender: str | None = None            # "m" | "f" | None (random)
+    age: int | None = None               # specific age; None → random in [age_min, age_max]
     age_min: int = 22
     age_max: int = 48
     seed: str | None = None
+    details: list[Detail] | None = None  # user-pinned personal details / constraints
+
+
+def _apply_details(details: list[Detail] | None) -> tuple[dict, list[str]]:
+    """Split user detail rows into structured overrides (name/age/city/occupation)
+    and free-form constraints (traits / anything else) fed to the backstory AI."""
+    over: dict = {}
+    constraints: list[str] = []
+    for d in details or []:
+        field = (d.field or "other").strip().lower()
+        val = (d.value or "").strip()
+        if not val:
+            continue
+        if field == "name":
+            over["name"] = val[:80]
+        elif field == "age":
+            m = re.search(r"\d{1,3}", val)
+            if m:
+                over["age"] = max(18, min(90, int(m.group())))
+            else:
+                constraints.append(f"age: {val}")
+        elif field == "city":
+            over["city"] = val[:60]
+        elif field == "occupation":
+            over["occupation"] = val[:60]
+        elif field in ("trait", "other", ""):
+            constraints.append(val[:200])
+        else:  # any other labelled field the UI might add later
+            constraints.append(f"{field}: {val[:180]}")
+    return over, constraints
 
 
 class SaveReq(BaseModel):
@@ -156,25 +257,50 @@ def build_router(deps: dict) -> APIRouter:
         loc_key = req.locale if req.locale in LOCALES else r.choice(list(LOCALES))
         loc = LOCALES[loc_key]
         gender = req.gender if req.gender in ("m", "f") else r.choice(["m", "f"])
-        first = r.choice(loc[gender])
-        last = r.choice(loc["l"])
-        age = r.randint(max(18, req.age_min), max(req.age_max, req.age_min + 1))
+        over, constraints = _apply_details(req.details)
+
+        # Name: user-pinned overrides the locale pools (a single token → mononym).
+        if over.get("name"):
+            parts = over["name"].split()
+            first = parts[0]
+            last = parts[-1] if len(parts) > 1 else ""
+            full_name = over["name"]
+        else:
+            first = r.choice(loc[gender])
+            last = r.choice(loc["l"])
+            full_name = f"{first} {last}"
+
+        # Age precedence: pinned detail > single age field > random range.
+        # sorted() makes the random path robust even if min/max come in inverted.
+        if "age" in over:
+            age = over["age"]
+        elif req.age is not None:
+            age = max(18, min(90, req.age))
+        else:
+            lo, hi = sorted((req.age_min, req.age_max))
+            age = r.randint(max(18, lo), max(18, hi) if hi >= lo else max(18, lo))
         yob = datetime.now(timezone.utc).year - age
         dob = f"{yob}-{r.randint(1,12):02d}-{r.randint(1,28):02d}"
         interests = r.sample(INTERESTS, 3)
-        handles = _handles(first, last, r)
-        email_locals = _email_locals(first, last, r)
+        handles = _handles(first, last, r, interests)
+        email_locals = _email_locals(first, last, r, handles)
+        city = over.get("city") or r.choice(loc["cities"])
+        occupation = over.get("occupation") or r.choice(OCCUPATIONS)
+        initials = (first[:1] + (last[:1] or first[1:2])).upper() or "?"
         return {
             "id": uuid.uuid4().hex[:12],
-            "first_name": first, "last_name": last, "full_name": f"{first} {last}",
+            "first_name": first, "last_name": last, "full_name": full_name,
             "gender": "male" if gender == "m" else "female",
             "age": age, "dob": dob,
-            "locale": loc_key, "country": loc["label"], "city": r.choice(loc["cities"]),
-            "occupation": r.choice(OCCUPATIONS), "interests": interests,
+            "locale": loc_key, "country": loc["label"], "city": city,
+            "occupation": occupation, "interests": interests,
             "usernames": handles,
             "email_suggestions": [f"{h}@{prov}" for h, prov in
                                   zip(email_locals, ["gmail.com", "outlook.com", f"mail.{loc['tld']}"])],
-            "avatar_svg": _avatar_svg(first + last + str(age), (first[0] + last[0]).upper()),
+            "avatar_svg": _avatar_svg(first + last + str(age), initials),
+            "constraints": constraints,
+            "requested_details": [{"field": d.field, "value": d.value}
+                                  for d in (req.details or []) if (d.value or "").strip()],
             "disclaimer": "Synthetic persona for authorized OSINT research only — not a real person.",
         }
 
@@ -210,6 +336,7 @@ def build_router(deps: dict) -> APIRouter:
         props["usernames"] = [str(x) for x in p.get("usernames", [])]
         props["email_suggestions"] = [str(x) for x in p.get("email_suggestions", [])]
         props["interests"] = [str(x) for x in p.get("interests", [])]
+        props["constraints"] = [str(x) for x in p.get("constraints", [])]
         async with graph.session() as s:
             await s.run(
                 "MERGE (p:Persona {id:$id}) SET p += $props, p.saved_at = datetime()",

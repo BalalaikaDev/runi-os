@@ -40,7 +40,9 @@ import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-HOST = os.environ.get("CLAUDE_BRIDGE_HOST", "0.0.0.0")
+# Loopback only: Docker Desktop still routes host.docker.internal here, and 0.0.0.0
+# would expose the user's Claude login to every network the laptop joins.
+HOST = os.environ.get("CLAUDE_BRIDGE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CLAUDE_BRIDGE_PORT", "8088"))
 TIMEOUT = int(os.environ.get("CLAUDE_BRIDGE_TIMEOUT", "180"))
 
@@ -51,12 +53,17 @@ _CLI = shutil.which("claude") or shutil.which("claude.cmd") or shutil.which("cla
 # (keeps it fast and avoids any incidental tool use on your files).
 _WORKDIR = tempfile.mkdtemp(prefix="claude-bridge-")
 
+# When run windowless (pythonw.exe, e.g. from the Startup folder) every console child
+# would pop its own window; CREATE_NO_WINDOW keeps the `claude` calls invisible.
+_NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
 
 def _cli_version() -> str:
     if not _CLI:
         return ""
     try:
-        out = subprocess.run([_CLI, "--version"], capture_output=True, text=True, timeout=20)
+        out = subprocess.run([_CLI, "--version"], capture_output=True, text=True, timeout=20,
+                             **_NOWIN)
         return (out.stdout or out.stderr or "").strip()
     except Exception:
         return ""
@@ -68,7 +75,7 @@ def _logged_in() -> bool:
         return False
     try:
         out = subprocess.run([_CLI, "auth", "status"], capture_output=True,
-                             text=True, timeout=20)
+                             text=True, timeout=20, **_NOWIN)
         return bool(json.loads(out.stdout or "{}").get("loggedIn"))
     except Exception:
         return False
@@ -92,6 +99,7 @@ def _run_claude(system: str, prompt: str, model: str | None) -> str:
         text=True,
         timeout=TIMEOUT,
         cwd=_WORKDIR,
+        **_NOWIN,
     )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()[:500]

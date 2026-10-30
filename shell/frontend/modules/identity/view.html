@@ -8,16 +8,26 @@
         <span class="idf-sub">synthetic cover personas · authorized research only</span></div>
       <div class="idf-form">
         <label>Locale
-          <select id="idf-locale"><option value="">Random</option></select>
+          <select id="idf-locale"></select>
         </label>
         <label>Gender
-          <select id="idf-gender"><option value="">Random</option><option value="f">Female</option><option value="m">Male</option></select>
+          <select id="idf-gender"><option value="f">Female</option><option value="m">Male</option></select>
         </label>
         <label>Age
-          <span class="idf-age"><input id="idf-agemin" type="number" min="18" max="90" value="24"> – <input id="idf-agemax" type="number" min="18" max="90" value="45"></span>
+          <input id="idf-age" type="number" min="18" max="90" placeholder="random">
         </label>
         <button id="idf-generate" class="idf-btn idf-btn-primary">🎲 Forge persona</button>
       </div>
+
+      <!-- Optional user-pinned personal details fed to the AI -->
+      <div class="idf-details-wrap">
+        <div class="idf-details-head">
+          <span class="idf-lbl">PERSONAL DETAILS <span class="idf-dim">optional · pinned so the AI honors them</span></span>
+          <button id="idf-add-detail" class="idf-btn idf-btn-sm" type="button">＋ Add personal detail</button>
+        </div>
+        <div id="idf-details"></div>
+      </div>
+
       <p class="idf-note">Every persona is <strong>fictional</strong> — never a real person. No government IDs or
         financial data are generated. For authorized OSINT research cover only.</p>
     </div>

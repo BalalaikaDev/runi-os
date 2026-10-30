@@ -31,7 +31,7 @@ python claude_bridge.py
 Keep the window open while you use AI features. You should see:
 ```
 auth: logged in ✓  (using your Claude subscription)
-Claude Code bridge listening on http://0.0.0.0:8088
+Claude Code bridge listening on http://127.0.0.1:8088
 ```
 
 Then in the dashboard, hit **🧠 Brief** — the badge reads **✦ Claude Code**.

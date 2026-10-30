@@ -51,7 +51,14 @@ needs a token/key, not just the bridge.
 ## The bridge: `shell/host-bridge/claude_bridge.py`
 
 - Runs on the **Windows host**, not Docker (needs the host's `claude` CLI login).
-  Start via `start-claude-bridge.bat` or `python claude_bridge.py`; listens on 8088.
+  Start via `start-claude-bridge.bat` or `python claude_bridge.py`; listens on
+  **127.0.0.1:8088** (loopback since 2026-10-30 — it used to bind 0.0.0.0, exposing the Claude
+  login to the LAN; Docker Desktop still reaches loopback via `host.docker.internal`).
+- **Autostart (2026-10-08):** Startup-folder shortcut `Claude Bridge.lnk` runs it hidden via
+  `pythonw.exe` at logon. Child `claude` calls use `CREATE_NO_WINDOW` so nothing flashes.
+  Stop: kill the `pythonw.exe` whose command line contains `claude_bridge.py`.
+  Health: `curl http://127.0.0.1:8088/health`. (The Anthropic API key has no credit as of
+  2026-10-08, so the bridge is what actually serves Claude; API calls 400 then fall through.)
 - Backend reaches it at `http://host.docker.internal:8088` (`CLAUDE_BRIDGE_URL`);
   `CLAUDE_BRIDGE_ENABLED=off` disables that tier.
 - One-time auth: `claude setup-token` (long-lived token for headless `claude -p`).
