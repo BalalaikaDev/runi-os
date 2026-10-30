@@ -65,3 +65,6 @@ note both seats), drop anything you can disprove by reading the code, then outpu
 - **SHIP**: no blockers. **FIX FIRST**: blockers with clear fixes. **RETHINK**: the
   approach itself is wrong (wrong layer, wrong datastore, unsafe by design).
 - Then ask the user which findings to apply. Don't fix anything unasked.
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->

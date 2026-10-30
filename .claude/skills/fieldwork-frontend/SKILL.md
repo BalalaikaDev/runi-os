@@ -136,3 +136,6 @@ the base `input, select, textarea` rule. Keep that in mind for any new dropdowns
   workflow — see the `fieldwork-osint-tool` skill.
 - Architecture, endpoints, and the LLM chain are documented in `docs/kb/` — consult those
   for backend/service facts.
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->

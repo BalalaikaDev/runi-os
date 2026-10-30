@@ -120,3 +120,6 @@ context-budget knob.
   `confidence` + `found_at`) — preserve that if you touch `graph_intel.persist_investigation`.
 - If you add/rename an endpoint or change response shape, update `docs/kb/architecture.md`
   (AI investigation layer section) per the `CLAUDE.md` maintenance protocol.
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->

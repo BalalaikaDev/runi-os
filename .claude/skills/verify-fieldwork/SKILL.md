@@ -117,3 +117,6 @@ derived nodes exist with provenance (`via`/`confidence`/`found_at`).
 - If behavior depends on Claude, you confirmed the engine actually used (don't assume the
   API key is wired — check `llm-status` / the `engine` field).
 - Docs updated if you changed an endpoint/module/schema (the `CLAUDE.md` protocol).
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->

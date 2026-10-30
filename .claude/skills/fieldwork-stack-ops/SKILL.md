@@ -108,3 +108,6 @@ net, then drive the specific path: `curl` a backend route (`/docs` lists them), 
 module list at `/api/shell/modules`, or open the UI and exercise the flow (the `run` /
 `verify` skills). Don't trust a diff alone — a mounted edit that wasn't restarted is the most common "why
 didn't my change work" cause.
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->

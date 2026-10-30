@@ -141,3 +141,7 @@ than trusting the diff.
 Per the `CLAUDE.md` maintenance protocol, update `docs/kb/modules.md` (add the module: id,
 purpose, files, endpoints) and, if the top-level shape changed, `CLAUDE.md`. These docs are
 the project's long-term memory — keep them factual.
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->
+- Backend module files are UTF-8; Windows PowerShell 5.1 writes UTF-16/cp1252 by default — pass `-Encoding utf8` or use the Edit tool (2026-10-30, from CLAUDE.md).

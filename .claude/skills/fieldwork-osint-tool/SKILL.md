@@ -170,3 +170,6 @@ activation generically.
   the tool shows in the aggregate `/health` response.
 - If the tool adds a new service, env var, or endpoint, update `docs/kb/` per the
   maintenance protocol in `CLAUDE.md`.
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->

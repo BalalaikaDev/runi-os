@@ -108,3 +108,6 @@ by `id`.
 
 Update `docs/kb/architecture.md` (Data model section) per the `CLAUDE.md` maintenance
 protocol — the node/edge inventory there is what the next session trusts.
+
+## Gotchas
+<!-- One line per non-obvious trap hit while working in this area (date it). Body-level gotchas above still apply. -->
