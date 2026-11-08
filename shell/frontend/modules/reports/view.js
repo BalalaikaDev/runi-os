@@ -44,7 +44,7 @@ window.ReportsView = (function () {
         try {
             const q = new URLSearchParams({ window: state.windowH, save: true });
             if (force) q.set('force', 'true');
-            const report = await Shell.api(`/api/reports/generate?${q}`);
+            const report = await Shell.api(`/api/reports/generate?${q}`, { method: 'POST' });
 
             showReport(report);
             state.activeId = report.id || null;

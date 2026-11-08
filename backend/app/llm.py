@@ -164,7 +164,7 @@ def _bundle_to_text(bundle: dict, max_notes: int = 20, max_subjects: int = 15) -
     ) or "  None."
 
     task_lines = "\n".join(
-        f"  [{'✓' if t.get('done') else '○'}] {t.get('text','')}"
+        f"  [{'✓' if (t.get('completed') or t.get('done')) else '○'}] {t.get('text','')}"
         for t in tasks
     ) or "  None."
 

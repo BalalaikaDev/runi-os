@@ -26,6 +26,7 @@ are re-pointed to the surviving node automatically. The caller chooses which
 node to keep; typically prefer the node with more connections or a trusted
 source (SEC, GitHub) over one created by NER.
 """
+import json
 import logging
 from typing import Any
 
@@ -274,6 +275,37 @@ async def merge_persons(graph_db, keep_id: str, delete_id: str) -> dict:
             kid=keep_id, did=delete_id,
         )
 
+        # Snapshot the node that is about to disappear (props, labels, edges),
+        # so the merge can be reviewed and, if wrong, rebuilt by hand.
+        # properties:'discard' and mergeRels would otherwise drop its name
+        # variant, source and edge provenance without a trace.
+        snap = await session.run(
+            """
+            MATCH (d:Person {id: $del_id})
+            OPTIONAL MATCH (d)-[r]-(o)
+            RETURN d {.*} AS props, labels(d) AS labels,
+                   collect(CASE WHEN r IS NULL THEN null ELSE
+                           {type: type(r), outgoing: startNode(r) = d,
+                            other_id: o.id, other_labels: labels(o),
+                            props: properties(r)} END) AS rels
+            """,
+            del_id=delete_id,
+        )
+        snapshot = await snap.single()
+
+        # Keep the absorbed node's name as an alias and remember the merge.
+        await session.run(
+            """
+            MATCH (keep:Person {id: $keep_id}), (del:Person {id: $del_id})
+            WITH keep, del, coalesce(keep.aliases, []) AS al
+            SET keep.aliases = CASE WHEN del.name IS NULL OR del.name = keep.name
+                                         OR del.name IN al
+                                    THEN al ELSE al + del.name END,
+                keep.merged_from = coalesce(keep.merged_from, []) + del.id
+            """,
+            keep_id=keep_id, del_id=delete_id,
+        )
+
         result = await session.run(
             """
             MATCH (keep:Person {id: $keep_id}), (del:Person {id: $del_id})
@@ -290,7 +322,21 @@ async def merge_persons(graph_db, keep_id: str, delete_id: str) -> dict:
             raise ValueError(f"Merge failed — one or both nodes not found: {keep_id}, {delete_id}")
 
         log.info("Merged %s → %s (deleted %s)", delete_id, keep_id, delete_id)
-        return {"id": record["id"], "name": record["name"], "source": record["source"]}
+
+    if snapshot:
+        from audit import log_event
+        detail = json.dumps({"kept": keep_id, "absorbed": delete_id,
+                             "absorbed_labels": snapshot["labels"],
+                             "absorbed_props": snapshot["props"],
+                             "absorbed_rels": snapshot["rels"]},
+                            default=str, ensure_ascii=False)
+        if len(detail) > 50_000:
+            detail = detail[:50_000] + " …[snapshot truncated]"
+        await log_event(graph_db, action="entity.merge", user_id="operator",
+                        username="operator", target_id=keep_id,
+                        target_type="Person", detail=detail)
+
+    return {"id": record["id"], "name": record["name"], "source": record["source"]}
 
 
 # ── Dismiss ───────────────────────────────────────────────────────────────────

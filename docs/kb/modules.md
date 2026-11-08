@@ -136,7 +136,12 @@ Endpoints: `POST /generate/post`, `POST /generate/listing`, `POST /generate/outr
 
 Cross-source intelligence briefings: pulls News nodes + Fieldwork Case/Entity nodes from
 the shared Neo4j, generates structured Markdown via the LLM chain, stores `ReportDoc`
-nodes. Endpoints: `GET /list`, `GET /generate`, `GET /{report_id}`, `DELETE /{report_id}`.
+nodes. Endpoints: `GET /list`, `POST /generate` (generate + save), `GET /generate`
+(preview, saves only with `save=true`), `GET /{report_id}`, `DELETE /{report_id}`.
+Generation is cached 5 min per `window`. Each `ReportDoc` stores `window_hours`, `model`,
+`input_prompt` (the exact prompt) + `input_sha1`, and `(:ReportDoc)-[:BASED_ON]->(:Case)`
+edges; LLM errors are returned but never saved or cached. Closed/archived cases are
+excluded; task progress reads `Task.completed` (as written by `crm.py`). (2026-11-08)
 
 ## identity — "Identity Forge"
 

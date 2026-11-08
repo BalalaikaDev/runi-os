@@ -2813,7 +2813,7 @@ async def export_case_report(
 
     # ── KPI counts ────────────────────────────────────────────────────────
     total_tasks = len(tasks)
-    done_tasks  = sum(1 for t in tasks if t.get("done"))
+    done_tasks  = sum(1 for t in tasks if t.get("completed") or t.get("done"))
     pinned      = [n for n in notes if n.get("pinned")]
     unpinned    = [n for n in notes if not n.get("pinned")]
     sorted_notes = pinned + unpinned
@@ -2875,8 +2875,9 @@ async def export_case_report(
 
     # ── Tasks ─────────────────────────────────────────────────────────────
     tasks_html = ""
-    for t in sorted(tasks, key=lambda x: not x.get("done")):
-        done  = t.get("done", False)
+    # crm.py stores task state as `completed` (older nodes may have `done`)
+    for t in sorted(tasks, key=lambda x: not (x.get("completed") or x.get("done"))):
+        done  = bool(t.get("completed") or t.get("done"))
         text  = _esc(t.get("text", ""))
         check = "☑" if done else "☐"
         style = "text-decoration:line-through;color:#8b92a5" if done else ""

@@ -12,6 +12,7 @@ Common action strings
   subject.add     subject.remove
   note.add        note.delete      note.pin
   task.add        task.delete      task.toggle
+  entity.merge    (dedup.merge_persons; detail = JSON snapshot of the absorbed node)
 """
 
 import hashlib

@@ -57,15 +57,49 @@ async def _merge_node(session, label: str, node_id: str, name: str,
 
 
 async def _merge_rel(session, a_label, a_id, rel, b_label, b_id, tool,
-                     confidence: float = 0.8):
+                     confidence: float = 0.8, inv_id: str | None = None,
+                     rel_props: dict | None = None):
+    """MERGE an edge and *accumulate* its provenance instead of overwriting it.
+
+    r.vias / r.via_confs are parallel lists: every tool that asserted this edge
+    and the confidence it gave (a tool seen again updates its own entry).
+    r.investigations lists the runs that asserted it. r.confidence / r.via are
+    kept for existing readers: the highest confidence and the tool that gave it.
+    (Max, not noisy-or: two crawlers reading the same upstream aren't
+    independent evidence.) Edges written before this change only have
+    r.via/r.confidence; they're folded in as the first entry.
+    """
     await session.run(
         f"""
         MATCH (a:{a_label} {{id: $aid}}), (b:{b_label} {{id: $bid}})
         MERGE (a)-[r:{rel}]->(b)
         ON CREATE SET r.found_at = datetime()
-        SET r.via = $tool, r.confidence = $conf, r.last_seen = datetime()
+        WITH r,
+             coalesce(r.vias, CASE WHEN r.via IS NULL THEN [] ELSE [r.via] END) AS vs,
+             coalesce(r.via_confs, CASE WHEN r.via IS NULL THEN []
+                                        ELSE [toFloat(coalesce(r.confidence, 0.8))] END) AS cs
+        WITH r, vs, cs, [i IN range(0, size(vs) - 1) WHERE vs[i] = $tool] AS hit
+        WITH r,
+             CASE WHEN size(hit) = 0 THEN vs + $tool ELSE vs END AS vs2,
+             CASE WHEN size(hit) = 0 THEN cs + $conf
+                  ELSE [j IN range(0, size(cs) - 1) |
+                        CASE WHEN j = hit[0] THEN $conf ELSE cs[j] END] END AS cs2
+        WITH r, vs2, cs2,
+             reduce(m = 0.0, c IN cs2 | CASE WHEN c > m THEN c ELSE m END) AS best
+        SET r.vias        = vs2,
+            r.via_confs   = cs2,
+            r.confidence  = best,
+            r.via         = [k IN range(0, size(cs2) - 1) WHERE cs2[k] = best | vs2[k]][0],
+            r.investigations = CASE
+                WHEN $inv IS NULL OR $inv IN coalesce(r.investigations, [])
+                THEN r.investigations
+                ELSE coalesce(r.investigations, []) + $inv END,
+            r.last_seen   = datetime()
+        SET r += $rprops
         """,
-        aid=a_id, bid=b_id, tool=tool, conf=confidence,
+        # float(): Neo4j list properties must be one type, so no int/float mix
+        aid=a_id, bid=b_id, tool=tool, conf=float(confidence), inv=inv_id,
+        rprops={k: v for k, v in (rel_props or {}).items() if v not in (None, "", [], {})},
     )
 
 
@@ -113,12 +147,12 @@ async def persist_investigation(graph_db, result: dict,
                 "MERGE (c)-[:HAS_INVESTIGATION]->(i)", cid=case_id, iid=inv_id,
             )
 
-        async def link(lbl, nid, name, props, rel, tool, conf=0.8):
+        async def link(lbl, nid, name, props, rel, tool, conf=0.8, rel_props=None):
             nonlocal nodes, rels
             nid = _slug(nid) if lbl in ("Person", "Company", "Organization",
                                         "Subreddit", "ASN", "Location") else nid.lower()
             await _merge_node(s, lbl, nid, name, props, tool)
-            await _merge_rel(s, label, tid, rel, lbl, nid, tool, conf)
+            await _merge_rel(s, label, tid, rel, lbl, nid, tool, conf, inv_id, rel_props)
             nodes += 1; rels += 1
 
         # ── Per-tool extraction ───────────────────────────────────────────
@@ -228,13 +262,15 @@ async def persist_investigation(graph_db, result: dict,
                     for o in (res.get("officers") or res.get("companies") or [])[:25]:
                         nm = o.get("name") or o.get("company_name", "")
                         if nm:
-                            await link("Person", nm, nm, {"role": o.get("role")},
-                                       "OFFICER", tool, 0.8)
+                            # role describes this officership, not the person:
+                            # on the node, the last company processed would win
+                            await link("Person", nm, nm, {}, "OFFICER", tool, 0.8,
+                                       rel_props={"role": o.get("role")})
                     for b in (res.get("beneficial_owners") or [])[:25]:
                         if b.get("name"):
-                            await link("Person", b["name"], b["name"],
-                                       {"psc": True, "nature": b.get("nature")},
-                                       "BENEFICIAL_OWNER", tool, 0.9)
+                            await link("Person", b["name"], b["name"], {},
+                                       "BENEFICIAL_OWNER", tool, 0.9,
+                                       rel_props={"psc": True, "nature": b.get("nature")})
 
                 elif "reddit" in t and res.get("found"):
                     for sub in (res.get("active_subreddits") or [])[:10]:

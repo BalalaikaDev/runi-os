@@ -49,7 +49,7 @@ class ReportsService:
         # Re-use the Ollama client pattern from news module
         self._ollama_url   = self.settings.OLLAMA_URL.rstrip("/")
         self._ollama_model = self.settings.OLLAMA_MODEL
-        self._cache: tuple[float, dict] | None = None   # (ts, report)
+        self._cache: dict[int, tuple[float, dict]] = {}   # window_h -> (ts, report)
 
     # ── News data ─────────────────────────────────────────────────────────────
     async def _news_summary(self, window_h: int) -> dict:
@@ -106,11 +106,25 @@ class ReportsService:
             )
             topic_rows = await r.fetch(20)
 
+        # Distinct articles in the window. (Summing the country rows' cnt would
+        # count article×country pairs, and only for the top 20 countries.)
+        async with self.driver.session() as s:
+            r = await s.run(
+                """
+                MATCH (a:NewsArticle)
+                WHERE a.published_at >= $cutoff
+                RETURN count(a) AS n
+                """,
+                cutoff=cutoff,
+            )
+            rec = await r.single()
+            total = rec["n"] if rec else 0
+
         return {
             "countries":  [dict(row) for row in country_rows],
             "headlines":  [dict(row) for row in headlines],
             "by_topic":   [dict(row) for row in topic_rows],
-            "total_articles": sum(r["cnt"] for r in country_rows),
+            "total_articles": total,
         }
 
     # ── Case data (Fieldwork graph) ───────────────────────────────────────────
@@ -120,12 +134,14 @@ class ReportsService:
                 r = await s.run(
                     """
                     MATCH (c:Case)
+                    WHERE NOT coalesce(c.status, 'open') IN ['closed', 'archived']
                     OPTIONAL MATCH (c)-[:HAS_SUBJECT]->(n)
                     WITH c, count(DISTINCT n) AS subjects
                     OPTIONAL MATCH (c)-[:HAS_TASK]->(t:Task)
                     WITH c, subjects,
                          count(t) AS tasks,
-                         sum(CASE WHEN t.done THEN 1 ELSE 0 END) AS done_tasks
+                         // crm.py writes `completed`; `done` kept for older nodes
+                         sum(CASE WHEN coalesce(t.completed, t.done, false) THEN 1 ELSE 0 END) AS done_tasks
                     RETURN c.id AS id, c.title AS title,
                            coalesce(c.status, 'open') AS status,
                            subjects, tasks, done_tasks,
@@ -141,7 +157,9 @@ class ReportsService:
             return []
 
     # ── Ollama call ───────────────────────────────────────────────────────────
-    async def _llm(self, system: str, user: str) -> str:
+    async def _llm(self, system: str, user: str) -> tuple[str, bool]:
+        """Returns (text, ok). ok=False means `text` is an error/placeholder
+        message for the UI, not a report, and must not be saved."""
         payload = {
             "model":   self._ollama_model,
             "stream":  False,
@@ -160,11 +178,14 @@ class ReportsService:
                 return (
                     f"_LLM unavailable — model `{self._ollama_model}` not loaded.  \n"
                     f"Run: `docker compose exec ollama ollama pull {self._ollama_model}`_"
-                )
+                ), False
             r.raise_for_status()
-            return (r.json().get("message") or {}).get("content", "").strip()
+            text = (r.json().get("message") or {}).get("content", "").strip()
+            if not text:
+                return "_LLM returned an empty response._", False
+            return text, True
         except Exception as exc:
-            return f"_LLM error: {exc}_"
+            return f"_LLM error: {exc}_", False
 
     # ── Persist / retrieve ────────────────────────────────────────────────────
     async def _save_report(self, title: str, content: str, meta: dict) -> str:
@@ -180,12 +201,27 @@ class ReportsService:
                     content:      $content,
                     article_count: $art_count,
                     case_count:   $case_count,
+                    window_hours: $window_h,
+                    model:        $model,
+                    input_prompt: $input_prompt,
+                    input_sha1:   $input_sha1,
                     generated_at: datetime()
                 })
+                WITH r
+                UNWIND $case_ids AS cid
+                MATCH (c:Case {id: cid})
+                MERGE (r)-[:BASED_ON]->(c)
                 """,
                 id=rid, title=title, content=content,
                 art_count=meta.get("article_count", 0),
                 case_count=meta.get("case_count", 0),
+                window_h=meta.get("window_hours"),
+                model=meta.get("model"),
+                # The exact prompt the model saw: a saved brief can always be
+                # traced back to its inputs, even after the news window moves on.
+                input_prompt=meta.get("input_prompt", ""),
+                input_sha1=hashlib.sha1(meta.get("input_prompt", "").encode()).hexdigest(),
+                case_ids=meta.get("case_ids", []),
             )
         return rid
 
@@ -224,7 +260,10 @@ class ReportsService:
                 RETURN r.id AS id, r.title AS title, r.content AS content,
                        r.generated_at AS generated_at,
                        r.article_count AS article_count,
-                       r.case_count AS case_count
+                       r.case_count AS case_count,
+                       r.window_hours AS window_hours, r.model AS model,
+                       r.input_sha1 AS input_sha1,
+                       [(r)-[:BASED_ON]->(c:Case) | c.id] AS based_on_cases
                 """,
                 id=report_id,
             )
@@ -238,12 +277,17 @@ class ReportsService:
             "generated_at":  str(rec["generated_at"]) if rec["generated_at"] else "",
             "article_count": rec["article_count"],
             "case_count":    rec["case_count"],
+            "window_hours":  rec["window_hours"],
+            "model":         rec["model"],
+            "input_sha1":    rec["input_sha1"],
+            "based_on_cases": rec["based_on_cases"] or [],
         }
 
     async def delete_report(self, report_id: str) -> bool:
         async with self.driver.session() as s:
             r = await s.run(
-                "MATCH (r:ReportDoc {id:$id}) DELETE r RETURN count(r) AS n",
+                # DETACH: reports have BASED_ON edges to their cases
+                "MATCH (r:ReportDoc {id:$id}) DETACH DELETE r RETURN count(r) AS n",
                 id=report_id,
             )
             rec = await r.single()
@@ -252,9 +296,10 @@ class ReportsService:
     # ── Main: generate ────────────────────────────────────────────────────────
     async def generate(self, window_h: int = 24, save: bool = True) -> dict:
         now = time.time()
-        # 5-minute cache
-        if self._cache and (now - self._cache[0]) < 300:
-            return self._cache[1]
+        # 5-minute cache, per window (a 168 h request must not get the 24 h brief)
+        hit = self._cache.get(window_h)
+        if hit and (now - hit[0]) < 300:
+            return {**hit[1], "cached": True}
 
         news = await self._news_summary(window_h)
         cases = await self._cases_summary()
@@ -271,7 +316,7 @@ class ReportsService:
             cases_block=cases_block,
         )
 
-        brief = await self._llm(REPORT_SYSTEM, user_msg)
+        brief, ok = await self._llm(REPORT_SYSTEM, user_msg)
 
         title = f"Intelligence Brief — {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')} UTC"
         report = {
@@ -286,17 +331,23 @@ class ReportsService:
             "cached":        False,
         }
 
-        if save and "LLM" not in brief[:20]:
+        if not ok:
+            return report          # error text for the UI: don't save, don't cache
+
+        if save:
             try:
                 rid = await self._save_report(
                     title, brief,
-                    {"article_count": news["total_articles"], "case_count": len(cases)},
+                    {"article_count": news["total_articles"], "case_count": len(cases),
+                     "window_hours": window_h, "model": self._ollama_model,
+                     "input_prompt": user_msg,
+                     "case_ids": [c["id"] for c in cases if c.get("id")]},
                 )
                 report["id"] = rid
             except Exception as exc:
                 log.warning("report save failed: %s", exc)
 
-        self._cache = (now, report)
+        self._cache[window_h] = (now, report)
         return report
 
     # ── Formatting helpers ────────────────────────────────────────────────────

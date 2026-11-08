@@ -206,7 +206,12 @@ class GraphDB:
     async def add_relationship(
         self, person_id: str, company_id: str, rel_type: str, source: str = "unknown"
     ):
-        """Add P-[REL]->C with a source tag. Rel type must be in the allowlist."""
+        """Add P-[REL]->C with a source tag. Rel type must be in the allowlist.
+
+        r.source stays the first source (existing readers); r.sources collects
+        every source that asserted the edge, so a second independent
+        confirmation isn't lost.
+        """
         if rel_type not in ALLOWED_RELS:
             raise ValueError(f"Disallowed relationship type: {rel_type}")
         async with self.driver.session() as s:
@@ -217,6 +222,9 @@ class GraphDB:
                 MERGE (p)-[r:{rel_type}]->(c)
                 ON CREATE SET r.source = $source, r.first_seen = datetime()
                 ON MATCH  SET r.last_seen = datetime()
+                WITH r, coalesce(r.sources, CASE WHEN r.source IS NULL THEN []
+                                                 ELSE [r.source] END) AS ss
+                SET r.sources = CASE WHEN $source IN ss THEN ss ELSE ss + $source END
                 """,
                 pid=person_id, cid=company_id, source=source,
             )

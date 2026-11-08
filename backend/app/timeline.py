@@ -92,6 +92,7 @@ _ACTION_TITLES: dict[str, str] = {
     "user.register":    "User registered",
     "user.role_change": "Role changed",
     "entity.create":    "Entity added to graph",
+    "entity.merge":     "Duplicate merged into this entity",
 }
 
 

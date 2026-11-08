@@ -96,7 +96,8 @@ def detect_type(value: str) -> str:
         return "phone"
     # Heuristic: 2+ words of letters → person/company name
     words = v.split()
-    if len(words) >= 2 and all(re.match(r"^[A-Za-z.'&,-]+$", w) for w in words):
+    # [^\W\d_] = any Unicode letter, so "José García" / "Zoë Müller" aren't sent off as usernames
+    if len(words) >= 2 and all(re.match(r"^(?:[^\W\d_]|[.'&,-])+$", w) for w in words):
         # "Ltd/Inc/LLC/Corp/GmbH" → company, else person
         if re.search(r"\b(ltd|inc|llc|corp|gmbh|plc|holdings?|group|co)\b", v, re.I):
             return "company"
@@ -120,9 +121,13 @@ Ground rules:
   GAPS, never negative findings — do not write "no breaches" if HIBP was blind.
 - Weight overall confidence by the coverage ratio, and list blind/failed
   sources explicitly under Confidence & Gaps.
-- Some tools carry a `weak_matches` list and a `relevance` note: those items did
-  NOT verifiably mention the target and were demoted. Treat them as unconfirmed —
-  do not state them as findings; at most note "unverified possible matches exist."
+- Some tools carry a `weak_matches_omitted` count and a `relevance` note: that
+  many items did NOT verifiably mention the target and were demoted (left out of
+  the output). Do not state them as findings; at most note "unverified possible
+  matches exist."
+- A `truncated_items` field means lists were shortened for space: the full
+  count is the items shown plus the number given. Don't present the shown items
+  as the complete set.
 
 Use exactly these markdown sections:
 
@@ -286,8 +291,12 @@ def _has_signal(res: dict) -> bool:
     """True if a clean (error-free) result carries an actual finding."""
     if res.get("found") is True or res.get("valid") is True or res.get("malicious") is True:
         return True
+    # weak_matches/relevance are demoted hits (relevance.py), not findings;
+    # "sources" is a static list some crawlers always return (e.g. sanctions
+    # sends ["OFAC SDN", ...] even with zero hits).
     _META = {"found", "valid", "error", "reason", "note", "query", "target",
-             "indicator", "type", "domain", "name", "url", "raw"}
+             "indicator", "type", "domain", "name", "url", "raw",
+             "weak_matches", "relevance", "sources"}
     for k, val in res.items():
         if k in _META:
             continue
@@ -357,12 +366,41 @@ def _digest(value: str, ttype: str, results: dict, coverage: dict) -> str:
         if res.get("error"):
             parts.append(f"\n[{tool}] (unavailable: {res['error'][:80]})")
             continue
-        # Trim each result to keep the prompt bounded
-        blob = json.dumps(res, default=str, ensure_ascii=False)
-        if len(blob) > 900:
-            blob = blob[:900] + "…"
-        parts.append(f"\n[{tool}] {blob}")
+        parts.append(f"\n[{tool}] {_compact(res)}")
     return "\n".join(parts)
+
+
+def _compact(res: dict, budget: int = 900) -> str:
+    """JSON for one tool result, bounded to ~budget chars without silently
+    dropping anything the brief needs to know.
+
+    Relevance info goes first so it can't be cut off; weak matches are replaced
+    by their count (the brief must not cite them anyway); long lists are cut to
+    their first items and the number left out is stated, so "2 court cases" in
+    the digest never stands for "2 of 40".
+    """
+    head: dict = {}
+    if res.get("relevance"):
+        head["relevance"] = res["relevance"]
+    if res.get("weak_matches"):
+        head["weak_matches_omitted"] = len(res["weak_matches"])
+    body = {k: v for k, v in res.items() if k not in ("relevance", "weak_matches")}
+
+    for max_items in (5, 3, 1):
+        out, cut = dict(head), {}
+        for k, v in body.items():
+            if isinstance(v, list) and len(v) > max_items:
+                out[k] = v[:max_items]
+                cut[k] = len(v) - max_items
+            else:
+                out[k] = v
+        if cut:
+            out = {"truncated_items": cut, **out}
+        blob = json.dumps(out, default=str, ensure_ascii=False)
+        if len(blob) <= budget:
+            return blob
+    # Still too long (big nested values): hard cut, but say so.
+    return blob[:budget] + " …[cut: output exceeded digest budget]"
 
 
 async def investigate(value: str, ttype: str = "auto", graph_db=None,
@@ -444,19 +482,34 @@ Sanctions/breaches/adverse/threat-intel across the whole expansion. Severity-tag
 ## Strongest leads
 3-5 specific next moves.
 
-Cite tools/entities. Be specific and terse."""
+Cite tools/entities. Be specific and terse.
+
+Ground rules:
+- State ONLY what the per-node lines say. Never add facts, roles or links that
+  are not in them.
+- Each node line ends with a coverage note (sources with data / run, blind).
+  "no flags" on a node with low coverage is a GAP, not a clean result.
+- Sanctions lines carry the best name-match score. A score below 0.85 is a
+  fuzzy name match, not an identification: call it "possible name match,
+  unverified", never a red flag on its own, and don't severity-tag it above
+  [LOW].
+- Nodes beyond the seed were reached by automatic pivots (officers, registrant
+  emails, counterparties). Say how each one connects to the seed, and don't
+  carry a finding about a pivot node over to the seed."""
 
 
-def _pivots(results: dict, max_branch: int) -> list[tuple[str, str]]:
-    """Extract high-signal (value, type) pivots from one investigation's results."""
-    out: list[tuple[str, str]] = []
+def _pivots(results: dict, max_branch: int) -> list[tuple[str, str, str]]:
+    """Extract high-signal (value, type, why) pivots from one investigation's
+    results. `why` says which tool/field produced the pivot, so the deep brief
+    can state how each node connects to its parent."""
+    out: list[tuple[str, str, str]] = []
     seen: set[str] = set()
 
-    def add(val, typ):
+    def add(val, typ, why):
         v = (val or "").strip()
         k = v.lower()
         if v and k not in seen and "redact" not in k:
-            seen.add(k); out.append((v, typ))
+            seen.add(k); out.append((v, typ, f"{why} [{tool}]"))
 
     for tool, res in (results or {}).items():
         if not isinstance(res, dict) or res.get("error"):
@@ -464,31 +517,35 @@ def _pivots(results: dict, max_branch: int) -> list[tuple[str, str]]:
         t = tool.lower()
         if "hunter" in t:
             for em in (res.get("emails") or [])[:max_branch]:
-                add(em if isinstance(em, str) else em.get("value", ""), "email")
+                add(em if isinstance(em, str) else em.get("value", ""), "email", "email at domain")
         if "rdap" in t or "whois" in t:
-            add(res.get("registrant_email", ""), "email")
+            add(res.get("registrant_email", ""), "email", "registrant email")
             if res.get("registrant_org"):
-                add(res["registrant_org"], "company")
+                add(res["registrant_org"], "company", "registrant org")
         if "etherscan" in t:
             for tx in (res.get("transactions") or [])[:max_branch]:
-                add(tx.get("counterparty", ""), "crypto_eth")
+                add(tx.get("counterparty", ""), "crypto_eth", "transaction counterparty")
         if "companies house" in t:
             for o in (res.get("officers") or [])[:max_branch]:
-                add(o.get("name", ""), "name")
+                add(o.get("name", ""), "name", "officer (name only, not an identity match)")
             for b in (res.get("beneficial_owners") or [])[:max_branch]:
-                add(b.get("name", ""), "name")
+                add(b.get("name", ""), "name", "beneficial owner (name only)")
     return out[:max_branch]
 
 
-def _node_summary(value: str, ttype: str, results: dict) -> str:
-    """One compact line of the most notable findings for a node."""
+def _node_summary(value: str, ttype: str, results: dict,
+                  coverage: dict | None = None) -> str:
+    """One compact line of the most notable findings for a node, ending with
+    how much was actually collected (so "no flags" can't pass for "clean")."""
     bits = []
     for tool, res in (results or {}).items():
         if not isinstance(res, dict) or res.get("error"):
             continue
         t = tool.lower()
         if ("sanction" in t or "ofac" in t) and res.get("found"):
-            bits.append(f"SANCTIONS:{res.get('total', '?')}")
+            score = res.get("highest_score")
+            bits.append(f"SANCTIONS:{res.get('total', '?')} name-match(es), best score "
+                        f"{score if score is not None else '?'}")
         if "hibp" in t and res.get("breaches"):
             bits.append(f"breaches:{len(res['breaches'])}")
         if "court" in t and res.get("found"):
@@ -497,7 +554,11 @@ def _node_summary(value: str, ttype: str, results: dict) -> str:
             bits.append(f"threat:{res.get('pulse_count', 0)}pulses")
         if "cert" in t and res.get("subdomains"):
             bits.append(f"subdomains:{len(res['subdomains'])}")
-    return f"[{ttype}] {value} — " + (", ".join(bits) if bits else "no major flags")
+    line = f"[{ttype}] {value} — " + (", ".join(bits) if bits else "no flags")
+    if coverage:
+        line += (f" (coverage: {len(coverage['data'])}/{coverage['intended']} with data, "
+                 f"{len(coverage['blind'])} blind, {len(coverage['failed'])} failed)")
+    return line
 
 
 async def deep_investigate(seed: str, ttype: str = "auto", graph_db=None,
@@ -519,11 +580,12 @@ async def deep_investigate(seed: str, ttype: str = "auto", graph_db=None,
     visited: set[str] = set()
     summaries: list[str] = []
     investigated: list[dict] = []
-    frontier: list[tuple[str, str, int]] = [(seed, ttype, 0)]
+    # (value, type, hop, how it was reached: "" for the seed)
+    frontier: list[tuple[str, str, int, str]] = [(seed, ttype, 0, "")]
     seed_target_id = None
 
     while frontier and len(visited) < global_cap:
-        value, vtype, hop = frontier.pop(0)
+        value, vtype, hop, via = frontier.pop(0)
         key = value.lower()
         if key in visited:
             continue
@@ -539,13 +601,18 @@ async def deep_investigate(seed: str, ttype: str = "auto", graph_db=None,
         except Exception as exc:
             log.debug("deep persist failed: %s", exc)
 
-        summaries.append(("  " * hop) + _node_summary(value, res.get("type", vtype), res.get("results", {})))
-        investigated.append({"target": value, "type": res.get("type", vtype), "hop": hop})
+        line = _node_summary(value, res.get("type", vtype),
+                             res.get("results", {}), res.get("coverage"))
+        if via:
+            line += f" <- reached as {via}"
+        summaries.append(("  " * hop) + line)
+        investigated.append({"target": value, "type": res.get("type", vtype), "hop": hop,
+                             "via": via})
 
         if hop < max_hops:
-            for pv, pt in _pivots(res.get("results", {}), max_branch):
+            for pv, pt, why in _pivots(res.get("results", {}), max_branch):
                 if pv.lower() not in visited and len(visited) + len(frontier) < global_cap:
-                    frontier.append((pv, pt, hop + 1))
+                    frontier.append((pv, pt, hop + 1, f"{why} of {value}"))
 
     # One synthesis over the whole expansion
     digest = (f"SEED: {seed} ({ttype})\nHOPS: {max_hops}\n"
