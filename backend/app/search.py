@@ -271,7 +271,7 @@ async def related_entities(
                path_count   AS connections
         ORDER BY connections DESC
         LIMIT $limit
-    """
+    """.replace("$depth", str(depth))   # a path length can't be a parameter; depth is a clamped int
 
     results: list[dict] = []
     async with graph_db.driver.session() as session:

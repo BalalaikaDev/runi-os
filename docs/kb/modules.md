@@ -171,6 +171,32 @@ and persisted on the persona. Limits: ≤12 rows, field ≤32 chars, value ≤50
 `POST /personas` rebuilds `avatar_svg` server-side (client SVG is never stored).
 Generate/save/delete write `AuditLog` nodes.
 
+## doctor — "Graph Doctor"
+
+**Read-only** health checks on the shared Neo4j graph (added 2026-11-11 on `fable-roam`,
+written without a running stack: see `docs/fable-roam-report.md`). Every query runs in a
+`READ_ACCESS` session with a 30 s timeout; checks run one at a time.
+
+Backend files: `checks.py` (the catalogue: id, severity high|medium|low|info, why, fix,
+Cypher), `twins.py` (pure-stdlib grouping of nodes that look like one thing; unit tests in
+`tests/test_doctor_twins.py`), `service.py` (runner + the two computed checks), `routes.py`.
+
+Checks: `twins` (one thing under several ids/labels: `_` vs `-` slugs, IP/IPAddress,
+Company/Organization…), `duplicate_ids`, `missing_constraints` (labels MERGEd by id with
+no uniqueness constraint; suggests the `init.cypher` lines), `investigation_targets`,
+`edge_no_provenance`, `node_no_source`, `confidence_range`, `vias_parallel`, `edge_no_time`,
+`report_no_provenance`, `orphan_entities`, `task_done_legacy`, `person_role_stale`, and
+three info-only counts (`dedup_backlog`, `provenance_vocabulary`, `audit_two_logs`).
+
+Endpoints: `GET /checks` (catalogue, no DB), `GET /run?only=<ids>&limit=<1-200>`
+(→ `{ran_at, summary, checks[], params}`; each check has `status` pass|found|info|error,
+`n`, sample `rows`, `ms`).
+
+Frontend: one card per check (count, why, what to do, sample rows; twin groups as node
+chips), "hide passing", and a ⧉ button that copies a check's Cypher with parameters filled
+in for Neo4j Browser. A scan only starts on click. To add a check, append a `Check` to
+`checks.py`; the UI renders any row shape.
+
 ## Adding a module (checklist)
 
 1. `shell/backend/app/modules/<id>/__init__.py` with `ModuleManifest` + `init()`.

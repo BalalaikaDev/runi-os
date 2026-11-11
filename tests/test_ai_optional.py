@@ -38,3 +38,7 @@ def test_orchestrate_investigation(client):
     assert cov.get("intended") == len(d["tools_run"]), "coverage.intended mismatch"
     bucketed = sum(len(cov.get(k, [])) for k in ("data", "no_findings", "blind", "failed"))
     assert bucketed == cov["intended"], "every tool must land in exactly one bucket"
+    # Brief check ran (its flags depend on the model, so only the shape is asserted).
+    bc = d.get("brief_check") or {}
+    assert "error" not in bc, bc
+    assert bc.get("claims", 0) > 0 and isinstance(bc.get("flags"), list), bc

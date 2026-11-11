@@ -120,6 +120,15 @@ for OPSEC-sensitive targets.
     brief can't launder them as confirmed facts. Applied for name/company targets;
     the synth prompt is told to treat `weak_matches` as unverified. Unit-tested in
     `tests/test_relevance.py` (no stack needed).
+  - **Brief check** (`brief_check.py`, pure-stdlib, 2026-11-11): after synthesis the
+    brief is checked line by line against the same `results` + `coverage` and returned
+    as `brief_check` (`claims`, `cited`, `flags[]`, `worst`). Flags: a "no …" statement
+    resting on a blind/failed tool, a positive statement citing a tool that returned
+    nothing, an email/IP/domain/wallet/4+ digit number found in no tool output (or not
+    in the cited tool), uncited statements. Heuristic and advisory; a failure in it
+    never affects the run. Single-target briefs only (not `deep_investigate`). The
+    legacy Orchestrate view lists the flags under the brief. Unit-tested in
+    `tests/test_brief_check.py`.
   - `github.py`, `sec.py`, `opencorporates.py` now expose read-only dict-returning
     variants (`search_github_users`, `search_sec_filings`, `search_opencorporates`)
     wired into the name/company fan-out — alongside the write-only class crawlers

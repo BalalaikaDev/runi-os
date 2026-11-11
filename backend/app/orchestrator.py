@@ -10,6 +10,7 @@ Returns:
   {
     "target", "type", "tools_run": [...], "engine": "claude-code"|...,
     "brief":  "<markdown intelligence brief>",
+    "brief_check": {claims, cited, cited_ratio, flags[], counts, worst} | None,
     "results": { "<tool>": {<raw result>}, ... },
   }
 """
@@ -26,6 +27,7 @@ import httpx
 
 from llm_bridge import claude_complete, NoClaudeError
 from relevance import apply_relevance
+from brief_check import check_brief
 
 # ── Crawlers (all graceful: missing keys just yield a soft result) ──────────
 from crawlers.ipinfo         import enrich_ip_ipinfo
@@ -452,6 +454,15 @@ async def investigate(value: str, ttype: str = "auto", graph_db=None,
         except Exception as exc:
             brief, engine = f"_Synthesis failed: {exc}_", None
 
+    # Check the brief against what the tools returned (heuristic; see
+    # brief_check.py). Advisory only: it must never cost the run its result.
+    brief_check = None
+    if engine:
+        try:
+            brief_check = check_brief(brief, results, coverage, target=value)
+        except Exception as exc:
+            brief_check = {"error": str(exc)[:200]}
+
     return {
         "target":    value,
         "type":      ttype,
@@ -459,6 +470,7 @@ async def investigate(value: str, ttype: str = "auto", graph_db=None,
         "coverage":  coverage,
         "engine":    engine,
         "brief":     brief,
+        "brief_check": brief_check,
         "results":   results,
     }
 

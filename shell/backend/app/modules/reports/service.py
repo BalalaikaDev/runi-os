@@ -145,7 +145,7 @@ class ReportsService:
                     RETURN c.id AS id, c.title AS title,
                            coalesce(c.status, 'open') AS status,
                            subjects, tasks, done_tasks,
-                           c.created_at AS created_at
+                           toString(c.created_at) AS created_at
                     ORDER BY c.created_at DESC
                     LIMIT 8
                     """
@@ -298,7 +298,8 @@ class ReportsService:
         now = time.time()
         # 5-minute cache, per window (a 168 h request must not get the 24 h brief)
         hit = self._cache.get(window_h)
-        if hit and (now - hit[0]) < 300:
+        # A cached preview (never saved, no id) can't answer a request to save.
+        if hit and (now - hit[0]) < 300 and (not save or hit[1].get("id")):
             return {**hit[1], "cached": True}
 
         news = await self._news_summary(window_h)

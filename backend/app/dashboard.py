@@ -51,7 +51,7 @@ async def get_dashboard_stats(graph_db) -> dict:
                 MATCH (n) WHERE n.id IS NOT NULL
                 WITH labels(n) AS lbls
                 UNWIND lbls AS lbl
-                WHERE lbl IN $entity_labels
+                WITH lbl WHERE lbl IN $entity_labels
                 RETURN lbl AS label, count(*) AS count
                 ORDER BY count DESC
             """, entity_labels=_ENTITY_LABELS),

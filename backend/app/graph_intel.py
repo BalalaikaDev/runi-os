@@ -129,13 +129,15 @@ async def persist_investigation(graph_db, result: dict,
         # Target + investigation provenance node
         await _merge_node(s, label, tid, target, {"value": target}, "orchestrator")
         nodes += 1
+        # Match the target by label too: a bare {id} match attaches the run to
+        # every node sharing the id (a Person and a Company with one name).
         await s.run(
-            """
-            MERGE (i:Investigation {id: $iid})
+            f"""
+            MERGE (i:Investigation {{id: $iid}})
             SET i.target=$t, i.type=$ty, i.created_at=datetime(),
                 i.engine=$eng, i.tools=$tools
             WITH i
-            MATCH (n {id:$tid})
+            MATCH (n:{label} {{id:$tid}})
             MERGE (i)-[:INVESTIGATED]->(n)
             """,
             iid=inv_id, t=target, ty=ttype, eng=result.get("engine"),

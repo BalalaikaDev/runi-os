@@ -23,7 +23,7 @@ sections over appending duplicates.
 
 - `shell/` — **active development.** Runi Shell: FastAPI backend (`shell/backend/app`,
   port 8002) + nginx SPA (`shell/frontend`, port 3001). Modules under
-  `shell/backend/app/modules/{news,markets,agent,gigs,presence,reports,fieldwork}` with
+  `shell/backend/app/modules/{news,markets,agent,gigs,presence,reports,doctor,fieldwork}` with
   matching frontends in `shell/frontend/modules/`.
 - `shell/host-bridge/` — Claude Code bridge shim; runs on the **host** (not Docker), port 8088.
 - `backend/`, `frontend/` — legacy Fieldwork app (ports 8000 / 3000), still live, loaded

@@ -22565,6 +22565,23 @@ function _orchMd(md) {
     return h;
 }
 
+// Brief check (backend brief_check.py): lines of the brief worth re-reading against the tool output
+function _orchCheckHtml(bc) {
+    if (!bc || bc.error || !Array.isArray(bc.flags)) return '';
+    const col = { high: 'var(--danger)', medium: 'var(--warning)', low: 'var(--text-dim)' };
+    const head = `Brief check: ${bc.cited}/${bc.claims} statements cite a tool`
+        + (bc.flags.length ? ` · ${bc.flags.length} to re-read` : ' · nothing flagged');
+    const rows = bc.flags.map(f => `<li style="margin-bottom:0.4rem">
+            <span style="color:${col[f.severity] || col.low};font-weight:600">${esc(String(f.kind).replace(/_/g, ' '))}</span>
+            <span class="text-small text-dim">line ${esc(f.line)} · ${esc(f.detail)}</span><br>
+            <span class="text-small">${esc(f.text)}</span></li>`).join('');
+    return `<details style="margin-top:1rem;border-top:1px solid var(--border);padding-top:0.6rem"${bc.worst === 'high' ? ' open' : ''}>
+        <summary style="cursor:pointer;font-size:0.85rem;color:${col[bc.worst] || 'var(--success)'}">${esc(head)}</summary>
+        <div class="text-small text-dim" style="margin:0.4rem 0">Automatic and approximate: a flag means "compare this line with the tool output below", not that the line is wrong.</div>
+        <ul style="margin:0.3rem 0 0 1.2rem">${rows}</ul>
+    </details>`;
+}
+
 async function runOrchestrate() {
     const target = document.getElementById('orch-target')?.value.trim();
     const type   = document.getElementById('orch-type')?.value || 'auto';
@@ -22593,7 +22610,7 @@ async function runOrchestrate() {
             const col = d.engine && d.engine.startsWith('claude') ? 'var(--accent)' : 'var(--text-dim)';
             engEl.innerHTML = d.engine ? `<span style="font-size:0.7rem;border:1px solid ${col};color:${col};padding:1px 7px;border-radius:10px">${map[d.engine]||d.engine}</span>` : '';
         }
-        if (briefBody) briefBody.innerHTML = _orchMd(d.brief || '_No brief returned._');
+        if (briefBody) briefBody.innerHTML = _orchMd(d.brief || '_No brief returned._') + _orchCheckHtml(d.brief_check);
         if (briefCard) briefCard.style.display = 'block';
         // Tool results accordion
         const list = document.getElementById('orch-tools-list');

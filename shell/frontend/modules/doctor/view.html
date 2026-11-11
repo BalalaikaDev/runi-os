@@ -1,0 +1,30 @@
+<!-- Graph Doctor module — toolbar, summary ribbon, one card per check -->
+<link rel="stylesheet" href="/modules/doctor/style.css">
+
+<div id="doctor-root">
+
+    <!-- Toolbar -->
+    <div id="doctor-toolbar">
+        <span id="doctor-title-logo">🩺 Graph Doctor</span>
+        <span class="doctor-dim" id="doctor-ran-at"></span>
+        <span style="flex:1"></span>
+        <label class="doctor-toggle" title="Hide checks that found nothing">
+            <input type="checkbox" id="doctor-hide-pass"> hide passing
+        </label>
+        <button id="doctor-run-btn" class="doctor-btn doctor-btn-primary"
+                title="Run every check (read-only)">▶ Run checks</button>
+    </div>
+
+    <!-- Summary ribbon -->
+    <div id="doctor-summary" class="hidden"></div>
+
+    <!-- Check cards -->
+    <div id="doctor-body">
+        <div class="doctor-placeholder">
+            <div class="doctor-placeholder-icon">🩺</div>
+            <div>Read-only checks on the shared graph: split identities, findings<br>
+            without a source, labels without a unique id, leftovers.<br>
+            Click <strong>▶ Run checks</strong>. Nothing is changed.</div>
+        </div>
+    </div>
+</div>

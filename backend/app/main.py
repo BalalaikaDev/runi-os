@@ -3015,7 +3015,7 @@ async def graph_analytics(
                 MATCH (n)
                 WHERE n.id IS NOT NULL
                   AND any(l IN labels(n) WHERE l IN $lbls)
-                WITH n, labels(n) AS lbls, size((n)--()) AS deg
+                WITH n, labels(n) AS lbls, COUNT { (n)--() } AS deg
                 WHERE deg > 0
                 RETURN n.id AS id,
                        lbls AS labels,
@@ -3034,7 +3034,7 @@ async def graph_analytics(
                   AND any(l IN labels(n) WHERE l IN $lbls)
                 WITH n, labels(n) AS nlbls,
                      collect(DISTINCT [l IN labels(m) WHERE l <> 'Entity'][0]) AS neighbour_types,
-                     size((n)--()) AS deg
+                     COUNT { (n)--() } AS deg
                 WHERE size(neighbour_types) >= 2
                 RETURN n.id AS id,
                        nlbls AS labels,
@@ -3318,7 +3318,8 @@ async def entities_by_tag(
                    coalesce(n.name, n.email, n.ip, n.domain,
                             n.handle, n.address, n.id) AS display,
                    n.risk_score AS risk_score, n.risk_level AS risk_level
-            ORDER BY n.risk_score DESC NULLS LAST
+            // Cypher 5 has no NULLS LAST; DESC alone would put unscored nodes first
+            ORDER BY n.risk_score IS NULL, n.risk_score DESC
             LIMIT $lim
         """, tag=tag, lbls=_TAG_ENTITY_LABELS, lim=min(limit, 500))
         rows = await result.data()
@@ -9786,9 +9787,11 @@ async def restore_backup(
     async def _do_restore():
         async with graph_db.driver.session() as session:
             if not req.merge_mode:
-                # Wipe non-system nodes (preserve AuditLog and User as safety)
+                # Wipe non-system nodes (preserve both audit logs and User as safety;
+                # the legacy audit label is AuditEvent, AuditLog is the shell's)
                 await session.run(
-                    "MATCH (n) WHERE NOT n:AuditLog AND NOT n:User DETACH DELETE n"
+                    "MATCH (n) WHERE NOT n:AuditLog AND NOT n:AuditEvent AND NOT n:User "
+                    "DETACH DELETE n"
                 )
             # Restore nodes
             for node in nodes:

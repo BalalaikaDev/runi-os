@@ -85,6 +85,26 @@ def test_identity_generate_non_latin_name(client):
     assert all(e.split("@")[0] for e in p["email_suggestions"]), p["email_suggestions"]
 
 
+# ── Graph Doctor (read-only checks) ───────────────────────────────────────────
+
+def test_doctor_catalogue(client):
+    d = get_json(client, SHELL_API, "/api/doctor/checks")
+    ids = {c["id"] for c in d["checks"]}
+    assert {"twins", "edge_no_provenance", "missing_constraints"} <= ids, ids
+    assert all(c["severity"] in {"high", "medium", "low", "info"} for c in d["checks"])
+
+
+def test_doctor_runs_cheap_checks(client):
+    # Two small checks: one plain Cypher, one computed. "error" would mean the
+    # query itself is broken (a fresh, empty graph must still pass).
+    d = get_json(client, SHELL_API, "/api/doctor/run",
+                 params={"only": "task_done_legacy,missing_constraints", "limit": 5})
+    assert len(d["checks"]) == 2
+    for c in d["checks"]:
+        assert c["status"] in {"pass", "found"}, c
+        assert isinstance(c["n"], int) and len(c["rows"]) <= 5
+
+
 # ── Markets (hits Yahoo server-side → network-dependent) ──────────────────────
 
 @pytest.mark.network
