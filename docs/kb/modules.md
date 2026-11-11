@@ -192,6 +192,18 @@ Endpoints: `GET /checks` (catalogue, no DB), `GET /run?only=<ids>&limit=<1-200>`
 (→ `{ran_at, summary, checks[], params}`; each check has `status` pass|found|info|error,
 `n`, sample `rows`, `ms`).
 
+**Identity migration** (added 2026-11-11 on `fable-roam-2`, see `docs/fable-roam-2-report.md`;
+the one part of the module that writes). Scheme: Domain / IP ids are
+`domain_<sha1(value)[:12]>` / `ip_<sha1(value)[:12]>` (`backend/app/ids.py`; the shell's copy
+is `identity.py`, kept in step by `tests/test_identity.py`); `IPAddress` → `IP`.
+`GET /identity/plan?limit=` is a read-only dry run (→ `{fingerprint, summary, actions[],
+unresolved[]}`; an action is `merge` or `rekey`, nodes addressed by `elementId`).
+`POST /identity/apply` with `{fingerprint, confirm: "MIGRATE"}` runs it, one action per
+transaction (`apoc.refactor.mergeNodes`), and answers 409 if the plan changed. The kept node
+gets `former_ids`, merged `sources`, `id_migrated_at`. `GET /identity/resolve?id=` returns the
+node that has, or absorbed, an id (read-only). UI: the "🔧 Id migration" toolbar button
+shows the plan; apply needs `MIGRATE` typed in. Take a database dump first.
+
 Frontend: one card per check (count, why, what to do, sample rows; twin groups as node
 chips), "hide passing", and a ⧉ button that copies a check's Cypher with parameters filled
 in for Neo4j Browser. A scan only starts on click. To add a check, append a `Check` to

@@ -268,7 +268,13 @@ async def promote_scan_to_graph(graph_db, scan_id: str, target_node_id: Optional
             label, id_prop, rel, direction = EVENT_MAP[event_type]
             # Use a slug-ish ID for safety
             from graph import slugify
-            node_id = slugify(data) if label in ("Person", "Company", "Location") else data.lower()[:200]
+            from ids import entity_id, has_recipe
+            if label in ("Person", "Company", "Location"):
+                node_id = slugify(data)
+            elif has_recipe(label):
+                node_id = entity_id(label, data)   # same id the crawlers give this domain / IP
+            else:
+                node_id = data.lower()[:200]
 
             if direction == "out":
                 cypher = (

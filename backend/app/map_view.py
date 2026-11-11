@@ -21,6 +21,8 @@ from typing import Optional
 
 import httpx
 
+import ids
+
 log = logging.getLogger("fieldwork.map_view")
 
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"
@@ -200,6 +202,8 @@ _IP_RE      = re.compile(
 
 def _entity_id(label: str, value: str) -> str:
     """Match the deterministic ID scheme used by entity/create."""
+    if ids.has_recipe(label):   # Domain / IP: the one recipe every writer shares
+        return ids.entity_id(label, value)
     return f"{label.lower()}_{hashlib.sha256(value.lower().encode()).hexdigest()[:16]}"
 
 

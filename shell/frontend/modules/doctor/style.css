@@ -205,6 +205,31 @@
     gap: 0.4rem;
     align-items: baseline;
 }
+.doctor-node.gone .doctor-node-id { color: var(--text-dim); text-decoration: line-through; }
+.doctor-node.kept { border-color: rgba(0,255,156,0.45); }
+
+/* Id migration plan */
+.doctor-plan .doctor-card-body { padding: 0.6rem 0.9rem 0.8rem; }
+.doctor-plan code { font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-bright); }
+.doctor-apply {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.6rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+}
+.doctor-apply p { flex-basis: 100%; }
+.doctor-input {
+    background: var(--surface-lighter);
+    border: 1px solid var(--border-mid, #2e3b6e);
+    color: var(--text-bright);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    padding: 0.3rem 0.5rem;
+    width: 9rem;
+}
 .doctor-node-label { color: var(--accent); font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; }
 .doctor-node-id    { color: var(--text-bright); }
 .doctor-node-text  { color: var(--text-dim); }

@@ -23,6 +23,8 @@ import re
 import time
 from typing import Any
 
+from ids import VALUE_PROP, canonical_label, canonical_value, entity_id, has_recipe
+
 log = logging.getLogger("fieldwork.graph_intel")
 
 
@@ -32,9 +34,25 @@ def _slug(s: str) -> str:
 
 _TARGET_LABEL = {
     "name": "Person", "company": "Company", "domain": "Domain",
-    "ip": "IPAddress", "email": "Email", "username": "Username",
+    "ip": "IP", "email": "Email", "username": "Username",
     "crypto_eth": "CryptoAddress",
 }
+
+# Labels whose id is a slug of the display name. Everything else is an exact
+# value: Domain/IP ids come from ids.entity_id (the crawlers' recipe), the rest
+# are the lower-cased value. Slugging a value ("github.com" -> "github-com")
+# is what made the orchestrator's targets twins of every crawler's nodes.
+_SLUG_LABELS = ("Person", "Company", "Organization", "Subreddit", "ASN", "Location", "Entity")
+
+
+def _node_id(label: str, value: str) -> tuple[str, str, dict]:
+    """(canonical label, id, props that carry the value) for a node."""
+    if has_recipe(label):
+        v = canonical_value(label, value)
+        return canonical_label(label), entity_id(label, value), {VALUE_PROP[label]: v, "value": v}
+    if label in _SLUG_LABELS:
+        return label, _slug(value), {}
+    return label, (value or "").strip().lower(), {}
 
 
 async def _merge_node(session, label: str, node_id: str, name: str,
@@ -119,15 +137,14 @@ async def persist_investigation(graph_db, result: dict,
 
     target = result.get("target", "")
     ttype  = result.get("type", "name")
-    label  = _TARGET_LABEL.get(ttype, "Entity")
-    tid    = _slug(target)
+    label, tid, tprops = _node_id(_TARGET_LABEL.get(ttype, "Entity"), target)
     results = result.get("results", {}) or {}
-    inv_id = f"inv-{tid}-{int(time.time())}"
+    inv_id = f"inv-{_slug(target)}-{int(time.time())}"
 
     nodes = rels = 0
     async with graph_db.driver.session() as s:
         # Target + investigation provenance node
-        await _merge_node(s, label, tid, target, {"value": target}, "orchestrator")
+        await _merge_node(s, label, tid, target, {"value": target, **tprops}, "orchestrator")
         nodes += 1
         # Match the target by label too: a bare {id} match attaches the run to
         # every node sharing the id (a Person and a Company with one name).
@@ -151,9 +168,8 @@ async def persist_investigation(graph_db, result: dict,
 
         async def link(lbl, nid, name, props, rel, tool, conf=0.8, rel_props=None):
             nonlocal nodes, rels
-            nid = _slug(nid) if lbl in ("Person", "Company", "Organization",
-                                        "Subreddit", "ASN", "Location") else nid.lower()
-            await _merge_node(s, lbl, nid, name, props, tool)
+            lbl, nid, vprops = _node_id(lbl, nid)
+            await _merge_node(s, lbl, nid, name, {**vprops, **(props or {})}, tool)
             await _merge_rel(s, label, tid, rel, lbl, nid, tool, conf, inv_id, rel_props)
             nodes += 1; rels += 1
 

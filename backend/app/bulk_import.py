@@ -18,6 +18,8 @@ import logging
 import re
 from typing import Optional
 
+import ids
+
 log = logging.getLogger("fieldwork.bulk_import")
 
 # ── Supported labels & their primary properties ───────────────────────────────
@@ -344,6 +346,8 @@ def normalise_rows(raw: list[ParsedRow]) -> tuple[list[ParsedRow], list[str]]:
 
 def _entity_id(label: str, value: str) -> str:
     """Deterministic ID matching the existing entity/create endpoint."""
+    if ids.has_recipe(label):   # Domain / IP: the one recipe every writer shares
+        return ids.entity_id(label, value)
     return f"{label.lower()}_{hashlib.sha256(value.lower().encode()).hexdigest()[:16]}"
 
 

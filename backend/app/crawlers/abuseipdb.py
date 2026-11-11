@@ -19,7 +19,9 @@ import os
 import logging
 import httpx
 
-log = logging.getLogger("fieldwork.abuseipdb")
+from ids import entity_id
+
+log =logging.getLogger("fieldwork.abuseipdb")
 
 _API_KEY = os.getenv("ABUSEIPDB_KEY", "")
 _BASE    = "https://api.abuseipdb.com/api/v2"
@@ -129,7 +131,7 @@ async def check_ip(graph_db, ip: str, max_age_days: int = 90) -> dict:
     async with graph_db.driver.session() as session:
         await session.run(
             """
-            MERGE (n:IP {id: $ip})
+            MERGE (n:IP {id: $id})
             ON CREATE SET n.address = $ip, n.source = 'abuseipdb', n.created_at = datetime()
             SET n.abuse_confidence  = $conf,
                 n.abuse_reports     = $rpts,
@@ -141,7 +143,7 @@ async def check_ip(graph_db, ip: str, max_age_days: int = 90) -> dict:
                 n.is_tor            = $tor,
                 n.updated_at        = datetime()
             """,
-            ip=ip, conf=confidence, rpts=total_reports,
+            id=entity_id("IP", ip), ip=ip, conf=confidence, rpts=total_reports,
             last=last_seen or "", cats=category_names,
             isp=isp or "", usage=usage_type or "",
             domain=domain or "", tor=is_tor,

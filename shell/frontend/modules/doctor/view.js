@@ -8,6 +8,8 @@
  *  • One card per check: severity, count, why it matters, sample rows
  *  • Twin groups (one thing stored as several nodes) shown as node chips
  *  • Copy a check's Cypher with parameters filled in, for Neo4j Browser
+ *  • Id migration: show the plan (GET /api/doctor/identity/plan) and, after
+ *    typing MIGRATE, apply it (POST /api/doctor/identity/apply — this writes)
  * ─────────────────────────────────────────────────────────────────────── */
 
 window.DoctorView = (function () {
@@ -18,6 +20,9 @@ window.DoctorView = (function () {
         running:  false,
         hidePass: false,
         open:     {},      // check id -> expanded?
+        view:     'checks', // 'checks' | 'plan' (the id migration)
+        plan:     null,    // last /identity/plan response
+        applied:  null,    // last /identity/apply response
     };
 
     const STATUS_LABEL = { found: 'found', pass: 'ok', info: 'info', error: 'error' };
@@ -26,6 +31,7 @@ window.DoctorView = (function () {
     async function run() {
         if (state.running) return;
         state.running = true;
+        state.view = 'checks';
 
         const btn = document.getElementById('doctor-run-btn');
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Checking…'; }
@@ -191,12 +197,137 @@ window.DoctorView = (function () {
         return String(v);
     }
 
-    function showRunning() {
+    // ── Id migration (plan is read-only; apply writes) ─────────────────
+    async function loadPlan() {
+        if (state.running) return;
+        state.running = true;
+        state.view = 'plan';
+        showRunning('Working out the plan…');
+        try {
+            state.plan = await Shell.api('/api/doctor/identity/plan?limit=200');
+            state.applied = null;
+            renderPlan();
+        } catch (e) {
+            showError('Could not build the plan: ' + e.message);
+        } finally {
+            state.running = false;
+        }
+    }
+
+    function renderPlan() {
+        const p    = state.plan;
+        const body = document.getElementById('doctor-body');
+        if (!p || !body) return;
+        document.getElementById('doctor-summary')?.classList.add('hidden');
+
+        const s     = p.summary || {};
+        const todo  = (s.merge || 0) + (s.rekey || 0);
+        const pill  = (cls, txt) => `<span class="doctor-pill ${cls}">${escapeHtml(txt)}</span>`;
+        const shown = (p.actions || []).length;
+        const capped = (p.truncated_families || []).length;
+
+        body.innerHTML = `
+            <div class="doctor-card doctor-plan open st-${todo ? 'found sev-high' : 'pass'}">
+                <div class="doctor-card-body">
+                    <p class="doctor-why"><strong>Domain / IP id migration.</strong>
+                    Every domain and IP becomes one node under one id
+                    (<code>domain_…</code> / <code>ip_…</code>, the recipe most crawlers already use);
+                    <code>IPAddress</code> becomes <code>IP</code>. People and companies are not touched.
+                    This page only shows the plan.</p>
+                    <div class="doctor-extras">
+                        ${pill(s.merge ? 'sev-high' : '', `${s.merge || 0} to merge`)}
+                        ${pill(s.rekey ? 'sev-medium' : '', `${s.rekey || 0} to re-key`)}
+                        ${pill('', `${s.nodes_absorbed || 0} nodes folded away`)}
+                        ${pill('st-pass', `${s.already_ok || 0} already fine`)}
+                        ${pill(s.unresolved ? 'sev-low' : '', `${s.unresolved || 0} left alone`)}
+                    </div>
+                    ${capped ? `<p class="doctor-error">Scan capped for: ${
+                        escapeHtml(p.truncated_families.join(', '))}. The plan is incomplete and can't be applied.</p>` : ''}
+                    ${renderApplied()}
+                    ${todo && !capped && !state.applied ? `
+                    <div class="doctor-apply">
+                        <p class="doctor-fix"><strong>Applying changes the graph and can't be undone here.</strong>
+                        Take a Neo4j dump first. Each merge moves the edges onto one node, deletes the
+                        others and keeps their old ids in <code>former_ids</code>.</p>
+                        <input id="doctor-apply-confirm" class="doctor-input" placeholder="type MIGRATE"
+                               autocomplete="off" spellcheck="false">
+                        <button id="doctor-apply-btn" class="doctor-btn" disabled>Apply ${todo} change${todo === 1 ? '' : 's'}</button>
+                        <span class="doctor-dim">plan ${escapeHtml(p.fingerprint)}</span>
+                    </div>` : ''}
+                </div>
+            </div>
+            ${shown ? `<div class="doctor-twins">${p.actions.map(renderAction).join('')}</div>` : ''}
+            ${shown < todo ? `<p class="doctor-dim">${shown} of ${todo} changes shown.</p>` : ''}
+            ${(p.unresolved || []).length ? `
+                <p class="doctor-why" style="margin-top:1rem;font-size:0.82rem"><strong>Left alone</strong>: nothing on these
+                nodes says for certain which domain or IP they are.</p>
+                ${renderTable(p.unresolved.map(u => ({ id: u.id, labels: u.labels })))}` : ''}`;
+
+        const input = document.getElementById('doctor-apply-confirm');
+        const btn   = document.getElementById('doctor-apply-btn');
+        if (input && btn) {
+            input.addEventListener('input', () => { btn.disabled = input.value.trim() !== 'MIGRATE'; });
+            btn.addEventListener('click', () => applyPlan());
+        }
+    }
+
+    function renderAction(a) {
+        const node = (id, cls) => `<span class="doctor-node ${cls}"><span class="doctor-node-id">${escapeHtml(id)}</span></span>`;
+        const gone = (a.absorb_ids || []).map(id => node(id, 'gone')).join('');
+        const keep = a.keep_id === a.target_id
+            ? node(a.target_id, 'kept')
+            : node(a.keep_id, 'gone') + `<span class="doctor-dim">→</span>` + node(a.target_id, 'kept');
+        return `<div class="doctor-twin">
+            <span class="doctor-chip family">${escapeHtml(a.kind)}</span>
+            <span class="doctor-node-text" style="min-width:11rem">${escapeHtml(a.value)}</span>
+            ${gone}${gone ? `<span class="doctor-dim">into</span>` : ''}${keep}
+            ${a.relabel ? `<span class="doctor-chip reason">label → ${a.family === 'ip' ? 'IP' : 'Domain'}</span>` : ''}
+        </div>`;
+    }
+
+    function renderApplied() {
+        const r = state.applied;
+        if (!r) return '';
+        const d = r.done || {};
+        const errs = r.errors || [], skipped = r.skipped || [];
+        return `<p class="doctor-fix"><strong>Applied:</strong> ${escapeHtml(d.merge || 0)} merged,
+                ${escapeHtml(d.rekey || 0)} re-keyed${skipped.length ? `, ${skipped.length} skipped (changed since the plan)` : ''}${
+                errs.length ? `, ${errs.length} failed` : ''}.${r.stopped_early ? ' Stopped early after repeated errors.' : ''}
+                Below is the plan for what is left; click 🔧 Id migration again to work on it.</p>
+                ${errs.length ? renderTable(errs) : ''}`;
+    }
+
+    async function applyPlan() {
+        const p = state.plan;
+        if (!p || state.running) return;
+        state.running = true;
+        const btn = document.getElementById('doctor-apply-btn');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ Applying…'; }
+        try {
+            const applied = await Shell.api('/api/doctor/identity/apply', {
+                method: 'POST',
+                body: JSON.stringify({ fingerprint: p.fingerprint, confirm: 'MIGRATE' }),
+            });
+            state.plan = await Shell.api('/api/doctor/identity/plan?limit=200');
+            state.applied = applied;
+            Shell.toast('Id migration applied', 'success');
+        } catch (e) {
+            // 409 = the graph changed since this plan was built; nothing was written
+            Shell.toast(e.message.startsWith('409')
+                ? 'The graph changed since this plan was built. Nothing was applied; reload the plan.'
+                : 'Apply failed: ' + e.message, 'error');
+        } finally {
+            state.running = false;
+            renderPlan();
+        }
+    }
+
+    function showRunning(msg) {
         const body = document.getElementById('doctor-body');
         if (body) body.innerHTML = `
             <div class="doctor-placeholder">
                 <div class="doctor-spinner"></div>
-                <div>Scanning the graph…</div>
+                <div>${escapeHtml(msg || 'Scanning the graph…')}</div>
                 <div class="doctor-dim" style="font-size:0.78rem">
                     Checks run one at a time so the app stays responsive.</div>
             </div>`;
@@ -246,17 +377,21 @@ window.DoctorView = (function () {
         document.getElementById('doctor-run-btn')
             ?.addEventListener('click', () => run());
 
+        document.getElementById('doctor-plan-btn')
+            ?.addEventListener('click', () => loadPlan());
+
         const hide = document.getElementById('doctor-hide-pass');
         if (hide) {
             hide.checked = state.hidePass;
             hide.addEventListener('change', () => {
                 state.hidePass = hide.checked;
-                render();
+                if (state.view === 'checks') render();
             });
         }
 
         // Coming back to the tab shows the last run; a scan only starts on click.
-        if (state.result) render();
+        if (state.view === 'plan' && state.plan) renderPlan();
+        else if (state.result) render();
     }
 
     function unmount() {

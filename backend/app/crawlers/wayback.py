@@ -16,6 +16,8 @@ import re
 from typing import Optional
 from aiolimiter import AsyncLimiter
 
+from ids import entity_id
+
 log = logging.getLogger("wayback")
 
 CDX_URL = "https://web.archive.org/cdx/search/cdx"
@@ -94,12 +96,12 @@ async def enrich_domain_wayback(graph_db, domain: str) -> dict:
     async with graph_db.driver.session() as session:
         await session.run(
             "MERGE (d:Domain {id: $id}) "
-            "ON CREATE SET d.name = $id, d.first_seen = datetime() "
+            "ON CREATE SET d.name = $name, d.domain = $name, d.first_seen = datetime() "
             "SET d.wayback_first  = $first, "
             "    d.wayback_last   = $last, "
             "    d.wayback_count  = $count, "
             "    d.wayback_fetched = datetime()",
-            id=domain,
+            id=entity_id("Domain", domain), name=domain,
             first=result.get("first_archived", ""),
             last=result.get("last_archived", ""),
             count=result.get("snapshot_count", 0),

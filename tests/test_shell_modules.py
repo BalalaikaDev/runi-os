@@ -105,6 +105,23 @@ def test_doctor_runs_cheap_checks(client):
         assert isinstance(c["n"], int) and len(c["rows"]) <= 5
 
 
+def test_doctor_identity_plan_is_a_dry_run(client):
+    # Read-only: the plan query must run on a real graph, and asking twice
+    # must give the same plan (nothing was changed by asking).
+    a = get_json(client, SHELL_API, "/api/doctor/identity/plan", params={"limit": 3})
+    b = get_json(client, SHELL_API, "/api/doctor/identity/plan", params={"limit": 3})
+    assert a["fingerprint"] == b["fingerprint"]
+    assert set(a["summary"]) >= {"already_ok", "merge", "rekey", "unresolved"}
+    assert len(a["actions"]) <= 3 and "_all" not in a
+
+
+def test_doctor_identity_apply_needs_confirmation(client):
+    # Without the confirm word the endpoint must refuse before touching anything.
+    r = client.post(SHELL_API + "/api/doctor/identity/apply",
+                    json={"fingerprint": "not-a-plan", "confirm": ""})
+    assert r.status_code == 400, r.text[:200]
+
+
 # ── Markets (hits Yahoo server-side → network-dependent) ──────────────────────
 
 @pytest.mark.network

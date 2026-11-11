@@ -18,6 +18,8 @@ import ipaddress
 from email.utils import parsedate_to_datetime
 from datetime import datetime
 
+from ids import entity_id
+
 log = logging.getLogger("fieldwork.email_headers")
 
 # ── Regex constants ────────────────────────────────────────────────────────────
@@ -284,16 +286,16 @@ async def analyze_and_store(graph_db, raw: str) -> dict:
                 "MERGE (n:IP {id: $id}) "
                 "ON CREATE SET n.address = $ip, n.source = 'email_headers', "
                 "              n.created_at = datetime()",
-                id=ip, ip=ip,
+                id=entity_id("IP", ip), ip=ip,
             )
 
         # Create Domain nodes for relay hostnames (cap at 15)
         for domain in parsed["domains"][:15]:
             await session.run(
                 "MERGE (n:Domain {id: $id}) "
-                "ON CREATE SET n.name = $name, n.source = 'email_headers', "
+                "ON CREATE SET n.name = $name, n.domain = $name, n.source = 'email_headers', "
                 "              n.created_at = datetime()",
-                id=domain, name=domain,
+                id=entity_id("Domain", domain), name=domain,
             )
 
     return parsed

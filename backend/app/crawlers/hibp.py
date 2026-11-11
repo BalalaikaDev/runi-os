@@ -21,6 +21,8 @@ import os
 
 import httpx
 
+from ids import entity_id
+
 log = logging.getLogger("crawler.hibp")
 
 _HIBP_BASE   = "https://haveibeenpwned.com/api/v3"
@@ -155,8 +157,8 @@ async def check_domain_hibp(graph_db, domain: str) -> dict:
             # Ensure Domain node exists
             await session.run(
                 "MERGE (d:Domain {id: $id}) "
-                "ON CREATE SET d.name = $id, d.first_seen = datetime()",
-                id=domain_lower,
+                "ON CREATE SET d.name = $name, d.domain = $name, d.first_seen = datetime()",
+                id=entity_id("Domain", domain_lower), name=domain_lower,
             )
             for b in (matching + related)[:20]:
                 bid = f"breach:{b['Name'].lower()}"
@@ -179,7 +181,7 @@ async def check_domain_hibp(graph_db, domain: str) -> dict:
                     date=b.get("BreachDate", ""),
                     classes=b.get("DataClasses", []),
                     count=b.get("PwnCount", 0),
-                    did=domain_lower,
+                    did=entity_id("Domain", domain_lower),
                 )
 
     log.info("HIBP domain %s: %d exact matches, %d related", domain, len(matching), len(related))

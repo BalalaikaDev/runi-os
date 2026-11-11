@@ -15,6 +15,8 @@ import httpx
 import os
 import logging
 
+from ids import entity_id
+
 log = logging.getLogger("virustotal")
 
 _VT_API = "https://www.virustotal.com/api/v3"
@@ -69,20 +71,21 @@ async def enrich_domain_vt(graph_db, domain: str) -> dict:
     async with graph_db.driver.session() as session:
         await session.run(
             "MERGE (d:Domain {id: $id}) "
-            "ON CREATE SET d.name = $id, d.first_seen = datetime() "
+            "ON CREATE SET d.name = $name, d.domain = $name, d.first_seen = datetime() "
             "SET d.vt_malicious = $malicious, d.vt_suspicious = $suspicious, "
             "    d.vt_categories = $cats, d.vt_fetched = datetime()",
-            id=domain, malicious=malicious, suspicious=suspicious, cats=categories[:10],
+            id=entity_id("Domain", domain), name=domain,
+            malicious=malicious, suspicious=suspicious, cats=categories[:10],
         )
 
         for ip in resolved_ips[:20]:
             await session.run(
-                "MERGE (i:IP {id: $ip}) "
+                "MERGE (i:IP {id: $iid}) "
                 "ON CREATE SET i.address = $ip, i.first_seen = datetime() "
                 "WITH i MATCH (d:Domain {id: $did}) "
                 "MERGE (d)-[r:RESOLVED_TO]->(i) "
                 "ON CREATE SET r.source = 'virustotal', r.first_seen = datetime()",
-                ip=ip, did=domain,
+                iid=entity_id("IP", ip), ip=ip, did=entity_id("Domain", domain),
             )
 
     log.info(
@@ -134,21 +137,21 @@ async def enrich_ip_vt(graph_db, ip: str) -> dict:
 
     async with graph_db.driver.session() as session:
         await session.run(
-            "MERGE (i:IP {id: $ip}) "
+            "MERGE (i:IP {id: $iid}) "
             "ON CREATE SET i.address = $ip, i.first_seen = datetime() "
             "SET i.vt_malicious = $malicious, i.asn = $asn, "
             "    i.org = $org, i.vt_fetched = datetime()",
-            ip=ip, malicious=malicious, asn=str(asn), org=org,
+            iid=entity_id("IP", ip), ip=ip, malicious=malicious, asn=str(asn), org=org,
         )
 
         for domain in rdns_domains[:10]:
             await session.run(
                 "MERGE (d:Domain {id: $did}) "
-                "ON CREATE SET d.name = $did, d.first_seen = datetime() "
-                "WITH d MATCH (i:IP {id: $ip}) "
+                "ON CREATE SET d.name = $name, d.domain = $name, d.first_seen = datetime() "
+                "WITH d MATCH (i:IP {id: $iid}) "
                 "MERGE (d)-[r:RESOLVED_TO]->(i) "
                 "ON CREATE SET r.source = 'virustotal:rdns', r.first_seen = datetime()",
-                did=domain, ip=ip,
+                did=entity_id("Domain", domain), name=domain, iid=entity_id("IP", ip),
             )
 
     log.info("VT IP %s: malicious=%d org=%r rdns=%d", ip, malicious, org, len(rdns_domains))

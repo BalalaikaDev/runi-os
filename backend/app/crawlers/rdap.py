@@ -15,6 +15,8 @@ import httpx
 import logging
 from typing import Optional
 
+from ids import entity_id
+
 log = logging.getLogger("rdap")
 
 RDAP_BASE = "https://rdap.org/domain"
@@ -106,16 +108,17 @@ async def enrich_domain(graph_db, domain: str) -> dict:
     })
 
     # Persist to Neo4j
+    did = entity_id("Domain", domain)
     async with graph_db.driver.session() as session:
         # Enrich the Domain node itself
         await session.run(
             "MERGE (d:Domain {id: $id}) "
-            "ON CREATE SET d.name = $id, d.first_seen = datetime() "
+            "ON CREATE SET d.name = $name, d.domain = $name, d.first_seen = datetime() "
             "SET d.registered = $registered, d.expires = $expires, "
             "    d.registrant_name = $rname, d.registrant_org = $rorg, "
             "    d.registrant_email = $remail, d.registrant_country = $rcountry, "
             "    d.nameservers = $ns, d.rdap_fetched = datetime()",
-            id=domain,
+            id=did, name=domain,
             registered=result.get("registered", ""),
             expires=result.get("expires", ""),
             rname=registrant_name or "",
@@ -136,7 +139,7 @@ async def enrich_domain(graph_db, domain: str) -> dict:
                 "ON CREATE SET r.source = 'rdap', r.first_seen = datetime()",
                 id=_simple_slug(registrant_org),
                 name=registrant_org,
-                did=domain,
+                did=did,
             )
 
         # Registrant country → Location node
@@ -150,7 +153,7 @@ async def enrich_domain(graph_db, domain: str) -> dict:
                 "ON CREATE SET r.source = 'rdap', r.first_seen = datetime()",
                 id=_simple_slug(registrant_country),
                 name=registrant_country,
-                did=domain,
+                did=did,
             )
 
     log.info("RDAP enriched %s: org=%r country=%r", domain, registrant_org, registrant_country)

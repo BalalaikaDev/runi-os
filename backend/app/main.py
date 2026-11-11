@@ -23,6 +23,7 @@ import httpx
 import runtime_env  # noqa: F401  (import-time side effect)
 
 from graph import GraphDB
+from ids import entity_id as _entity_id
 from crawlers.opencorporates import OpenCorporatesCrawler
 from crawlers.github import GitHubCrawler
 from crawlers.news import NewsCrawler
@@ -495,9 +496,10 @@ async def harvest_domain(req: HarvestRequest):
                 continue
             await session.run(
                 "MERGE (d:Domain {id: $id}) "
-                "ON CREATE SET d.name = $id, d.source = 'theharvester', d.first_seen = datetime() "
+                "ON CREATE SET d.name = $name, d.domain = $name, d.source = 'theharvester', "
+                "              d.first_seen = datetime() "
                 "ON MATCH SET d.last_seen = datetime()",
-                id=host,
+                id=_entity_id("Domain", host), name=host,
             )
             promoted["domains"] += 1
 
@@ -511,8 +513,8 @@ async def harvest_domain(req: HarvestRequest):
                 continue
             await session.run(
                 "MERGE (i:IP {id: $id}) "
-                "ON CREATE SET i.address = $id, i.source = 'theharvester', i.first_seen = datetime()",
-                id=ip,
+                "ON CREATE SET i.address = $ip, i.source = 'theharvester', i.first_seen = datetime()",
+                id=_entity_id("IP", ip), ip=ip,
             )
             promoted["ips"] += 1
 
@@ -1786,7 +1788,10 @@ async def entity_create(
     if req.label not in VALID_ENTITY_TYPES:
         raise HTTPException(400, f"Invalid label. Must be one of: {', '.join(sorted(VALID_ENTITY_TYPES))}")
 
-    entity_id = f"{req.label.lower()}_{hashlib.sha256(req.value.lower().encode()).hexdigest()[:16]}"
+    if req.label in ("Domain", "IP"):   # the one recipe every writer shares (ids.py)
+        entity_id = _entity_id(req.label, req.value)
+    else:
+        entity_id = f"{req.label.lower()}_{hashlib.sha256(req.value.lower().encode()).hexdigest()[:16]}"
     prop      = _ENTITY_PRIMARY_PROP.get(req.label, "name")
 
     async with graph_db.driver.session() as session:
@@ -7878,7 +7883,7 @@ async def _sync_feodo(db) -> dict:
             ip = (item.get("ip_address") or "").strip()
             if not ip:
                 continue
-            nid = f"ip:{ip}"
+            nid = _entity_id("IP", ip)
             await session.run(
                 """
                 MERGE (n:IP {id:$id})
@@ -7940,7 +7945,7 @@ async def _sync_threatfox_recent(db) -> dict:
             if not ioc_val:
                 continue
             if ioc_type in ("ip:port", "ip"):
-                label, nid = "IP", f"ip:{ioc_val.split(':')[0]}"
+                label, nid = "IP", _entity_id("IP", ioc_val.split(":")[0])
                 addr = ioc_val.split(":")[0]
                 await session.run(
                     """
@@ -7952,7 +7957,7 @@ async def _sync_threatfox_recent(db) -> dict:
                     id=nid, addr=addr, mal=malware,
                 )
             elif ioc_type == "domain":
-                nid = f"domain:{ioc_val}"
+                nid = _entity_id("Domain", ioc_val)
                 await session.run(
                     """
                     MERGE (n:Domain {id:$id})
@@ -8047,19 +8052,19 @@ async def _sync_otx(db) -> dict:
                     continue
                 total += 1
                 mal = pulse.get("name", "OTX")
-                if itype == "IPv4":
-                    nid = f"ip:{val}"
+                if itype == "ipv4":      # itype is lower-cased above
+                    nid = _entity_id("IP", val)
                     await session.run(
                         "MERGE (n:IP {id:$id}) ON CREATE SET n.address=$a, n.created_at=datetime(), n.feed_source='otx', n.feed_malware=$m ON MATCH SET n.feed_source='otx'",
                         id=nid, a=val, m=mal,
                     )
                 elif itype == "domain":
-                    nid = f"domain:{val}"
+                    nid = _entity_id("Domain", val)
                     await session.run(
                         "MERGE (n:Domain {id:$id}) ON CREATE SET n.domain=$d, n.created_at=datetime(), n.feed_source='otx', n.feed_malware=$m ON MATCH SET n.feed_source='otx'",
                         id=nid, d=val, m=mal,
                     )
-                elif itype in ("FileHash-SHA256", "FileHash-MD5", "FileHash-SHA1"):
+                elif itype in ("filehash-sha256", "filehash-md5", "filehash-sha1"):
                     nid = f"hash:{val}"
                     await session.run(
                         "MERGE (n:Hash {id:$id}) ON CREATE SET n.hash_value=$h, n.created_at=datetime(), n.feed_source='otx', n.feed_malware=$m ON MATCH SET n.feed_source='otx'",
@@ -9637,17 +9642,28 @@ async def create_backup(
             RETURN n.id AS id, labels(n) AS labels, properties(n) AS props
             """
         )
-        node_records = await n_result.fetch(50_000)
+        # No cap: a wipe-restore deletes whatever the file doesn't hold, so a
+        # backup that silently stops at N nodes is worse than a slow one.
+        node_records = [r async for r in n_result]
 
-        # Edges
+        # Edges (same filter as the nodes, so every edge has both ends in the file;
+        # the labels let restore tell apart two nodes that share an id)
         e_result = await session.run(
             """
             MATCH (a)-[r]->(b)
             WHERE a.id IS NOT NULL AND b.id IS NOT NULL
-            RETURN a.id AS src, b.id AS dst, type(r) AS type, properties(r) AS props
+              AND NOT a:AuditLog AND NOT b:AuditLog
+            RETURN a.id AS src, b.id AS dst, type(r) AS type, properties(r) AS props,
+                   labels(a) AS src_labels, labels(b) AS dst_labels
             """
         )
-        edge_records = await e_result.fetch(200_000)
+        edge_records = [r async for r in e_result]
+
+        c_result = await session.run(
+            "MATCH (n) WHERE n.id IS NULL AND NOT n:AuditLog RETURN count(n) AS n"
+        )
+        c_rec = await c_result.single()
+        nodes_without_id = c_rec["n"] if c_rec else 0
 
     def _serialize(v):
         if v is None or isinstance(v, (str, int, float, bool)):
@@ -9664,6 +9680,7 @@ async def create_backup(
     ]
     edges = [
         {"src": r["src"], "dst": r["dst"], "type": r["type"],
+         "src_labels": list(r["src_labels"]), "dst_labels": list(r["dst_labels"]),
          "props": _serialize(dict(r["props"]))}
         for r in edge_records
     ]
@@ -9671,6 +9688,11 @@ async def create_backup(
     payload = {
         "format":      "fieldwork-backup-v1",
         "created_at":  datetime.utcnow().isoformat() + "Z",
+        # written only by the uncapped export; restore refuses to wipe without it
+        # when the counts sit exactly on the old caps
+        "complete":    True,
+        # nodes with no id can't be restored (restore MERGEs by id); not in the file
+        "nodes_without_id": nodes_without_id,
         "node_count":  len(nodes),
         "edge_count":  len(edges),
         "nodes":       nodes,
@@ -9689,6 +9711,7 @@ async def create_backup(
         "path":       str(path),
         "node_count": len(nodes),
         "edge_count": len(edges),
+        "nodes_without_id": nodes_without_id,
         "size_kb":    size_kb,
         "created_at": payload["created_at"],
     }
@@ -9784,13 +9807,32 @@ async def restore_backup(
     nodes = payload.get("nodes", [])
     edges = payload.get("edges", [])
 
+    # Backups made before the export cap was removed stop at 50,000 nodes /
+    # 200,000 edges without saying so. Wiping the graph for one of those would
+    # delete everything past the cap.
+    if (not req.merge_mode and not payload.get("complete")
+            and (len(nodes) >= 50_000 or len(edges) >= 200_000)):
+        raise HTTPException(
+            400, "This backup was probably cut off at the old export cap "
+                 "(50,000 nodes / 200,000 edges). Restore it in merge mode, "
+                 "or make a new backup first.")
+
+    def _lbl(labels) -> str:
+        """':Label' for the first usable label, '' for old backups without labels."""
+        for lb in labels or []:
+            if isinstance(lb, str) and lb.replace("_", "").isalnum():
+                return f":{lb}"
+        return ""
+
     async def _do_restore():
         async with graph_db.driver.session() as session:
             if not req.merge_mode:
                 # Wipe non-system nodes (preserve both audit logs and User as safety;
-                # the legacy audit label is AuditEvent, AuditLog is the shell's)
+                # the legacy audit label is AuditEvent, AuditLog is the shell's).
+                # Nodes without an id are never in a backup, so they are kept too.
                 await session.run(
-                    "MATCH (n) WHERE NOT n:AuditLog AND NOT n:AuditEvent AND NOT n:User "
+                    "MATCH (n) WHERE n.id IS NOT NULL "
+                    "AND NOT n:AuditLog AND NOT n:AuditEvent AND NOT n:User "
                     "DETACH DELETE n"
                 )
             # Restore nodes
@@ -9821,7 +9863,8 @@ async def restore_backup(
                 try:
                     await session.run(
                         f"""
-                        MATCH (a {{id:$src}}), (b {{id:$dst}})
+                        MATCH (a{_lbl(edge.get("src_labels"))} {{id:$src}}),
+                              (b{_lbl(edge.get("dst_labels"))} {{id:$dst}})
                         MERGE (a)-[r:{etype}]->(b)
                         SET r += $props
                         """,
@@ -11013,10 +11056,10 @@ async def brute_subdomains(
             MERGE (parent:Domain {id:$pid})
             ON CREATE SET parent.domain=$d, parent.created_at=datetime()
             """,
-            pid=f"domain:{d}", d=d,
+            pid=_entity_id("Domain", d), d=d,
         )
         for fqdn, ips in hits:
-            sub_id = f"domain:{fqdn}"
+            sub_id = _entity_id("Domain", fqdn)
             await session.run(
                 """
                 MERGE (sub:Domain {id:$sid})
@@ -11027,7 +11070,7 @@ async def brute_subdomains(
                 MATCH (parent:Domain {id:$pid})
                 MERGE (parent)-[:HAS_SUBDOMAIN]->(sub)
                 """,
-                sid=sub_id, f=fqdn, pid=f"domain:{d}",
+                sid=sub_id, f=fqdn, pid=_entity_id("Domain", d),
             )
             for ip in ips:
                 await session.run(
@@ -11040,7 +11083,7 @@ async def brute_subdomains(
                     MERGE (sub)-[r:RESOLVES_TO]->(ip)
                     ON CREATE SET r.first_seen=datetime(), r.source='brute_subdomain'
                     """,
-                    ipid=f"ip:{ip}", addr=ip, sid=sub_id,
+                    ipid=_entity_id("IP", ip), addr=ip, sid=sub_id,
                 )
             persisted += 1
 
@@ -11242,18 +11285,19 @@ async def _store_subfinder(domain: str, data: dict) -> None:
                 continue
             await s.run(
                 """
-                MERGE (child:Domain {id: $child})
-                  ON CREATE SET child.name = $child,
+                MERGE (child:Domain {id: $cid})
+                  ON CREATE SET child.name = $child, child.domain = $child,
                                 child.source = 'subfinder',
                                 child.first_seen = datetime()
                   ON MATCH SET  child.last_seen = datetime()
                 WITH child
-                MERGE (parent:Domain {id: $parent})
-                  ON CREATE SET parent.name = $parent,
+                MERGE (parent:Domain {id: $pid})
+                  ON CREATE SET parent.name = $parent, parent.domain = $parent,
                                 parent.first_seen = datetime()
                 MERGE (parent)-[:HAS_SUBDOMAIN]->(child)
                 """,
-                child=host, parent=domain,
+                cid=_entity_id("Domain", host), child=host,
+                pid=_entity_id("Domain", domain), parent=domain,
             )
 
 

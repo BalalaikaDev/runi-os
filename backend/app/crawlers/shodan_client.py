@@ -13,6 +13,8 @@ import httpx
 import os
 import logging
 
+from ids import entity_id
+
 log = logging.getLogger("shodan")
 
 _SHODAN_API = "https://api.shodan.io"
@@ -69,14 +71,15 @@ async def enrich_ip_shodan(graph_db, ip: str) -> dict:
         "vulns": vulns[:20],
     }
 
+    iid = entity_id("IP", ip)
     async with graph_db.driver.session() as session:
         await session.run(
-            "MERGE (i:IP {id: $ip}) "
+            "MERGE (i:IP {id: $iid}) "
             "ON CREATE SET i.address = $ip, i.first_seen = datetime() "
             "SET i.org = $org, i.asn = $asn, i.ports = $ports, "
             "    i.tags = $tags, i.vuln_count = $vuln_count, "
             "    i.shodan_fetched = datetime()",
-            ip=ip, org=org, asn=asn, ports=ports, tags=tags, vuln_count=len(vulns),
+            iid=iid, ip=ip, org=org, asn=asn, ports=ports, tags=tags, vuln_count=len(vulns),
         )
 
         # Location — prefer city+country, fall back to country only
@@ -85,19 +88,19 @@ async def enrich_ip_shodan(graph_db, ip: str) -> dict:
             await session.run(
                 "MERGE (l:Location {id: $id}) "
                 "ON CREATE SET l.name = $name, l.first_seen = datetime() "
-                "WITH l MATCH (i:IP {id: $ip}) "
+                "WITH l MATCH (i:IP {id: $iid}) "
                 "MERGE (i)-[r:LOCATED_AT]->(l) "
                 "ON CREATE SET r.source = 'shodan', r.first_seen = datetime()",
-                id=_slug(loc_name), name=loc_name, ip=ip,
+                id=_slug(loc_name), name=loc_name, iid=iid,
             )
         elif country:
             await session.run(
                 "MERGE (l:Location {id: $id}) "
                 "ON CREATE SET l.name = $name, l.first_seen = datetime() "
-                "WITH l MATCH (i:IP {id: $ip}) "
+                "WITH l MATCH (i:IP {id: $iid}) "
                 "MERGE (i)-[r:IN_COUNTRY]->(l) "
                 "ON CREATE SET r.source = 'shodan', r.first_seen = datetime()",
-                id=_slug(country), name=country, ip=ip,
+                id=_slug(country), name=country, iid=iid,
             )
 
         # Owning organisation → Company node + OWNS_IP edge
@@ -105,10 +108,10 @@ async def enrich_ip_shodan(graph_db, ip: str) -> dict:
             await session.run(
                 "MERGE (c:Company {id: $id}) "
                 "ON CREATE SET c.name = $name, c.created_at = datetime() "
-                "WITH c MATCH (i:IP {id: $ip}) "
+                "WITH c MATCH (i:IP {id: $iid}) "
                 "MERGE (c)-[r:OWNS_IP]->(i) "
                 "ON CREATE SET r.source = 'shodan', r.first_seen = datetime()",
-                id=_slug(org), name=org, ip=ip,
+                id=_slug(org), name=org, iid=iid,
             )
 
     log.info("Shodan enriched %s: org=%r ports=%s vulns=%d", ip, org, ports, len(vulns))

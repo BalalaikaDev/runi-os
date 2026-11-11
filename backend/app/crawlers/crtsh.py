@@ -88,9 +88,10 @@ class CrtShCrawler:
             for domain in list(seen)[:50]:
                 await session.run(
                     "MERGE (d:Domain {id: $id}) "
-                    "ON CREATE SET d.name = $name, d.source = 'crt.sh', d.first_seen = datetime() "
+                    "ON CREATE SET d.name = $name, d.domain = $name, d.source = 'crt.sh', "
+                    "              d.first_seen = datetime() "
                     "ON MATCH  SET d.last_seen = datetime()",
-                    id=domain, name=domain,
+                    id=_ct_node_id(domain), name=domain,
                 )
                 if company_id:
                     await session.run(
@@ -98,7 +99,7 @@ class CrtShCrawler:
                         "MATCH (d:Domain {id: $did}) "
                         "MERGE (c)-[r:OWNS_DOMAIN]->(d) "
                         "ON CREATE SET r.source = 'crt.sh', r.first_seen = datetime()",
-                        cid=company_id, did=domain,
+                        cid=company_id, did=_ct_node_id(domain),
                     )
                 log.info("  + domain: %s", domain)
 
