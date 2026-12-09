@@ -1,0 +1,41 @@
+{
+  "_doc": "The printer's knowledge base: what Claude reads before slicing/printing (GET /api/printer/profile). Edit freely or PUT /api/printer/profile. null = not confirmed yet.",
+  "printer": {
+    "name": "Prusa MINI",
+    "model": "Original Prusa MINI+ (assumed; confirm MINI vs MINI+)",
+    "firmware": null,
+    "input_shaper_firmware": false,
+    "build_volume_mm": {"x": 180, "y": 180, "z": 180},
+    "safe_area_mm": {"x": 174, "y": 174, "z": 180, "_note": "leave ~3 mm each side for skirt/brim"},
+    "nozzle_mm": 0.4,
+    "nozzle_type": null,
+    "max_nozzle_temp_c": 280,
+    "max_bed_temp_c": 100,
+    "bed_sheet": null,
+    "enclosure": false,
+    "storage": "usb",
+    "accepts_bgcode": null,
+    "mods": []
+  },
+  "defaults": {
+    "printer_preset": "Original Prusa MINI & MINI+",
+    "print_preset": "0.20mm QUALITY @MINI",
+    "filament_preset": "Prusament PLA",
+    "binary_gcode": true,
+    "user_profile": ""
+  },
+  "filaments_on_hand": [],
+  "quick_settings": {
+    "strong_part": {"perimeters": 4, "fill_density": "40%", "fill_pattern": "gyroid"},
+    "fast_draft": {"_print_preset": "0.25mm DRAFT @MINI"},
+    "fine_detail": {"_print_preset": "0.10mm DETAIL @MINI"},
+    "needs_support": {"support_material": 1, "support_material_auto": 1},
+    "bed_adhesion": {"brim_width": 5}
+  },
+  "notes": [
+    "Single extruder, no MMU, no camera, no enclosure (unless listed in mods).",
+    "PETG on smooth PEI: use glue stick / windex as release agent (it can bond too well).",
+    "Bowden extruder: keep retraction as the vendor presets set it (3.2 mm).",
+    "Firmware 4.x cannot read .bgcode: set defaults.binary_gcode=false if accepts_bgcode is false."
+  ]
+}

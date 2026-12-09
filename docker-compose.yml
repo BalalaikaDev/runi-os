@@ -152,6 +152,13 @@ services:
       ALPACA_API_KEY:    ${ALPACA_API_KEY:-}
       ALPACA_API_SECRET: ${ALPACA_API_SECRET:-}
       ALPACA_BASE_URL:   ${ALPACA_BASE_URL:-https://paper-api.alpaca.markets}
+      # ── 3D printer (Prusa MINI via PrusaLink) — also settable at runtime via
+      #    POST /api/printer/config (printer_config.json, gitignored) ──
+      PRUSALINK_HOST:     ${PRUSALINK_HOST:-}
+      PRUSALINK_USER:     ${PRUSALINK_USER:-maker}
+      PRUSALINK_PASSWORD: ${PRUSALINK_PASSWORD:-}
+      PRUSALINK_API_KEY:  ${PRUSALINK_API_KEY:-}
+      SLICER_URL:         http://slicer:7010
     volumes:
       # Live-mount source so backend edits don't need a rebuild
       # (matches the existing fieldwork-backend pattern).
@@ -251,6 +258,19 @@ services:
       - ./quant-engine/server.py:/srv/server.py:ro
       - ./quant-engine/gate.py:/srv/gate.py:ro
       - quant_engine_data:/data
+
+  # PrusaSlicer CLI behind a small HTTP API — the printer module's slicer.
+  # Internal only (no host port); presets from the bundled PrusaResearch vendor
+  # profiles + your exported configs in ./slicer/profiles.
+  slicer:
+    build:
+      context: ./slicer
+    container_name: runi-slicer
+    restart: unless-stopped
+    volumes:
+      - ./slicer/app.py:/srv/app.py:ro
+      - ./slicer/profiles:/profiles:ro
+      - slicer_data:/data
 
   # SpiderFoot — OSINT automation framework.
   # Built from GitHub source (no PyPI/Docker Hub package exists).
@@ -372,3 +392,4 @@ volumes:
   mailaccess_data:
   voidaccess_data:
   quant_engine_data:
+  slicer_data:

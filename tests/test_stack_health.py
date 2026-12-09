@@ -4,7 +4,7 @@ import pytest
 
 from conftest import SHELL_API, LEGACY_API, SHELL_WEB, LEGACY_WEB, get_json
 
-EXPECTED_MODULES = {"fieldwork", "news", "markets", "agent", "gigs", "presence", "reports"}
+EXPECTED_MODULES = {"fieldwork", "news", "markets", "agent", "gigs", "presence", "reports", "printer"}
 
 
 def test_shell_frontend_serves(client):

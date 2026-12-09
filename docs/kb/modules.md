@@ -94,6 +94,19 @@ Endpoints: `GET /locales`, `POST /generate` (`{locale?,gender?,age_min,age_max,s
 `GET /personas`, `POST /personas` (`{persona,label?}`), `DELETE /personas/{id}`.
 Stores `Persona` nodes.
 
+## printer — "3D Printer"
+
+_Added 2026-12-09._ Prusa MINI/MINI+ over PrusaLink (LAN, Digest auth) + slicing in the
+`slicer` sibling container (PrusaSlicer 2.7.2 CLI, vendor MINI presets flattened). Status
+and temps, slice with presets and overrides, upload and print, pause/resume/stop, gcode macros.
+Knowledge JSON `printer_profile.json`; runtime connection settings in `printer_config.json`
+(gitignored). Full detail: `printer.md`. Claude workflow: `.claude/skills/prusa-printer`.
+
+Endpoints: `GET|PUT /profile`, `GET|POST /config`, `GET /status`, `GET /info`,
+`GET /files`, `DELETE /files/{name}`, `GET /slicer/health`, `GET /presets`,
+`POST /model-info`, `POST /slice`, `POST /print`, `POST /upload`, `POST /job/pause|resume|stop`,
+`GET /macros`, `POST /gcode`.
+
 ## Adding a module (checklist)
 
 1. `shell/backend/app/modules/<id>/__init__.py` with `ModuleManifest` + `init()`.

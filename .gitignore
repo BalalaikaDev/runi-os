@@ -68,3 +68,8 @@ NEW/
 # ── Eval harness generated reports ───────────────────────────────
 eval/report.md
 eval/report.json
+
+# Printer: exported PrusaSlicer configs + runtime PrusaLink settings
+slicer/profiles/*
+!slicer/profiles/README.md
+shell/backend/app/modules/printer/printer_config.json
