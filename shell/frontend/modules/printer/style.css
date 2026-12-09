@@ -1,0 +1,40 @@
+/* ── 3D Printer module ─────────────────────────────────────────────────────── */
+.prn-root { display: flex; flex-direction: column; height: 100%; overflow: auto;
+  background: var(--bg, #0a0a12); color: var(--text, #e0e0f0); font-family: 'JetBrains Mono', monospace; }
+.prn-toolbar { display: flex; align-items: center; gap: .75rem; padding: .65rem 1rem;
+  border-bottom: 1px solid var(--border, #1e1e38); background: var(--surface, #0d0d1f); }
+.prn-logo { font-size: 1.3rem; }
+.prn-title { font-weight: 600; }
+.prn-spacer { flex: 1; }
+.prn-state { font-size: .75rem; padding: .15rem .5rem; border-radius: 4px; border: 1px solid var(--border, #1e1e38); }
+.prn-state--printing { color: #22c55e; border-color: #22c55e66; }
+.prn-state--paused, .prn-state--attention, .prn-state--busy { color: #f59e0b; border-color: #f59e0b66; }
+.prn-state--error, .prn-state--off { color: #ef4444; border-color: #ef444466; }
+.prn-cfg { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; padding: .75rem 1rem;
+  border-bottom: 1px solid var(--border, #1e1e38); }
+.prn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; padding: 1rem; }
+.prn-card { background: var(--surface, #0d0d1f); border: 1px solid var(--border, #1e1e38); border-radius: 8px;
+  padding: .9rem 1rem; display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
+.prn-card h3 { margin: 0; font-size: .9rem; }
+.prn-card h4 { margin: .4rem 0 0; font-size: .8rem; font-weight: 500; }
+.prn-card label, .prn-cfg label { display: flex; flex-direction: column; gap: .2rem; font-size: .75rem; opacity: .9; }
+.prn-inline { flex-direction: row !important; align-items: center; }
+.prn-card input, .prn-card select, .prn-cfg input { background: var(--bg, #0a0a12); color: inherit;
+  border: 1px solid var(--border, #1e1e38); border-radius: 4px; padding: .3rem .45rem; font: inherit; font-size: .8rem; }
+.prn-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.prn-btn { background: transparent; color: inherit; border: 1px solid var(--border, #2a2a4a); border-radius: 4px;
+  padding: .35rem .7rem; font: inherit; font-size: .78rem; cursor: pointer; }
+.prn-btn:hover { border-color: var(--accent, #7c5cff); }
+.prn-btn--primary { background: var(--accent, #7c5cff); border-color: var(--accent, #7c5cff); color: #fff; }
+.prn-btn--danger { color: #ef4444; border-color: #ef444466; }
+.prn-btn--sm { padding: .2rem .5rem; font-size: .72rem; }
+.prn-status { font-size: .8rem; display: flex; flex-direction: column; gap: .3rem; }
+.prn-progress { height: 6px; background: var(--border, #1e1e38); border-radius: 3px; overflow: hidden; }
+.prn-progress-bar { height: 100%; width: 0; background: #22c55e; transition: width .4s; }
+.prn-file { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .78rem;
+  padding: .25rem 0; border-bottom: 1px dashed var(--border, #1e1e38); word-break: break-all; }
+.prn-out { font-size: .8rem; display: flex; flex-direction: column; gap: .35rem; }
+.prn-muted { opacity: .6; font-size: .75rem; }
+.prn-warn { color: #f59e0b; font-size: .75rem; white-space: pre-wrap; }
+.prn-pre { margin: 0; font-size: .7rem; max-height: 340px; overflow: auto; white-space: pre-wrap; }
+.prn-cfg[hidden] { display: none; }

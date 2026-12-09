@@ -12,6 +12,9 @@ instead of re-exploring the codebase:
 - `docs/kb/architecture.md` — services, ports, data stores, directory map
 - `docs/kb/modules.md` — every shell module: purpose, files, API endpoints
 - `docs/kb/llm-engines.md` — Claude API / Claude Code bridge / Ollama resolution chain
+- `docs/kb/printer.md` — Prusa MINI 3D printer: PrusaLink control + slicer container.
+  For any slice/print request use the `prusa-printer` skill and read
+  `shell/backend/app/modules/printer/printer_profile.json` (the printer's specs/setup) first.
 
 **Maintenance protocol (for Claude):** these docs are the project's long-term memory.
 After completing any change that adds/removes a module, endpoint, service, port, env var,
@@ -23,13 +26,14 @@ sections over appending duplicates.
 
 - `shell/` — **active development.** Runi Shell: FastAPI backend (`shell/backend/app`,
   port 8002) + nginx SPA (`shell/frontend`, port 3001). Modules under
-  `shell/backend/app/modules/{news,markets,agent,gigs,presence,reports,fieldwork}` with
+  `shell/backend/app/modules/{news,markets,agent,gigs,presence,reports,fieldwork,printer,…}` with
   matching frontends in `shell/frontend/modules/`.
 - `shell/host-bridge/` — Claude Code bridge shim; runs on the **host** (not Docker), port 8088.
 - `backend/`, `frontend/` — legacy Fieldwork app (ports 8000 / 3000), still live, loaded
   into the shell as an iframe module.
 - `spiderfoot/`, `maigret/`, `theharvester/`, `recon/`, `neo4j/` — supporting OSINT
   containers / DB init.
+- `slicer/` — PrusaSlicer CLI container (internal :7010) used by the shell `printer` module.
 - `kali-mcp/` — Kali Linux MCP server exposed via the Docker MCP Toolkit (`docker mcp`).
   Not in the compose stack; the toolkit gateway spawns it on demand. See
   `docs/kb/architecture.md` and `kali-mcp/README.md`.

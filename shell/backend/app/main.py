@@ -32,6 +32,7 @@ from modules.gigs      import manifest as gigs_manifest
 from modules.presence  import manifest as presence_manifest
 from modules.identity  import manifest as identity_manifest
 from modules.quant     import manifest as quant_manifest
+from modules.printer   import manifest as printer_manifest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("shell")
@@ -49,6 +50,7 @@ registry.register(gigs_manifest)
 registry.register(presence_manifest)
 registry.register(identity_manifest)
 registry.register(quant_manifest)
+registry.register(printer_manifest)
 # Future modules:
 #   from modules.calendar import manifest as cal_manifest
 #   registry.register(cal_manifest)

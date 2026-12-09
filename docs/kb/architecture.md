@@ -21,6 +21,7 @@ Two generations coexist in one docker-compose stack:
 | shell-backend | runi-shell-backend | 8002 | Runi Shell FastAPI (`/api/shell/*` + module routes) |
 | shell-frontend | runi-shell-frontend | 3001 | Shell SPA (nginx serves + proxies `/api/*`) |
 | quant-engine | runi-quant-engine | 7005 | NautilusTrader 1.231 + FastAPI wrapper — backtest-only strategy engine for the Trading Desk's Strategy Lab (`QUANT_ENGINE_URL`). pandas pinned <3. |
+| slicer | runi-slicer | — (internal :7010) | PrusaSlicer 2.7.2 CLI + FastAPI wrapper (`slicer/app.py`) for the shell `printer` module (`SLICER_URL`). Vendor MINI presets flattened from `PrusaResearch.ini`; user `.ini` exports in `slicer/profiles/` (RO). Volume `slicer_data` keeps sliced output 7 days. See `printer.md`. |
 | spiderfoot | runi-spiderfoot | 5001 | OSINT scanner, built from v4.0 source w/ pyyaml patch |
 | maigret / theharvester / recon | runi-* | — | Aux OSINT tools |
 | mailaccess | runi-mailaccess | — (internal :8000) | Email OSINT sweep (2500+ platforms, breach detection, identity clustering); ships its own REST server, backend reaches it at `MAILACCESS_URL=http://mailaccess:8000`, drives `POST /api/investigate` → poll `GET /api/report/{id}`. Volume `mailaccess_data` persists its SQLite cache. Route: `/enrich/email/{email}/mailaccess`. |

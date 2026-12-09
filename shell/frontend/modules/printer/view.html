@@ -1,0 +1,60 @@
+<div class="prn-root">
+  <div class="prn-toolbar">
+    <span class="prn-logo">🖨️</span>
+    <span class="prn-title">3D Printer</span>
+    <span class="prn-state" id="prn-state">…</span>
+    <span class="prn-spacer"></span>
+    <button class="prn-btn" id="prn-refresh">↻ Refresh</button>
+    <button class="prn-btn" id="prn-cfg-btn">⚙ Connection</button>
+  </div>
+
+  <div class="prn-cfg" id="prn-cfg" hidden>
+    <label>PrusaLink host <input id="prn-host" placeholder="192.168.1.50"></label>
+    <label>User <input id="prn-user" placeholder="maker"></label>
+    <label>Password <input id="prn-pass" type="password" placeholder="(unchanged)"></label>
+    <label>API key (old fw) <input id="prn-key" type="password" placeholder="(unchanged)"></label>
+    <button class="prn-btn prn-btn--primary" id="prn-cfg-save">Save</button>
+  </div>
+
+  <div class="prn-grid">
+    <section class="prn-card">
+      <h3>Status</h3>
+      <div id="prn-status" class="prn-status">Loading…</div>
+      <div class="prn-progress" id="prn-progress-wrap" hidden><div class="prn-progress-bar" id="prn-progress"></div></div>
+      <div class="prn-row">
+        <button class="prn-btn" data-job="pause">⏸ Pause</button>
+        <button class="prn-btn" data-job="resume">▶ Resume</button>
+        <button class="prn-btn prn-btn--danger" data-job="stop">■ Stop</button>
+      </div>
+      <h4>Macros <small>(only when idle)</small></h4>
+      <div class="prn-row" id="prn-macros"></div>
+    </section>
+
+    <section class="prn-card">
+      <h3>Slice</h3>
+      <input type="file" id="prn-model" accept=".stl,.3mf,.obj,.step,.stp,.amf">
+      <label>Print profile <select id="prn-print"></select></label>
+      <label>Filament <select id="prn-filament"></select></label>
+      <label>Overrides (JSON) <input id="prn-ov" placeholder='{"fill_density":"20%","support_material":1}'></label>
+      <div class="prn-row">
+        <label class="prn-inline">Scale <input id="prn-scale" placeholder="100%" size="6"></label>
+        <label class="prn-inline">Rotate Z° <input id="prn-rot" type="number" value="0" style="width:5em"></label>
+        <label class="prn-inline">Copies <input id="prn-copies" type="number" value="1" min="1" max="50" style="width:4em"></label>
+      </div>
+      <div class="prn-row">
+        <button class="prn-btn prn-btn--primary" id="prn-slice">Slice</button>
+      </div>
+      <div id="prn-slice-out" class="prn-out"></div>
+    </section>
+
+    <section class="prn-card">
+      <h3>Files on printer</h3>
+      <div id="prn-files">—</div>
+    </section>
+
+    <section class="prn-card">
+      <h3>Printer profile</h3>
+      <pre id="prn-profile" class="prn-pre"></pre>
+    </section>
+  </div>
+</div>
