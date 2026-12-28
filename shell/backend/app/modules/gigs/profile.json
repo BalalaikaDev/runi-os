@@ -1,0 +1,13 @@
+{
+  "monthly_goal_eur": 200,
+  "follow_up_days": 5,
+  "headline": "Power BI and Excel automation, in English and German",
+  "facts": [
+    "Freelance Power BI developer, based in Finland, studying Electrical and Automation Engineering",
+    "Previous client work for a German manufacturer: a self-updating demand-forecasting model, sales data from several sources merged into one report, and modernisation of existing reports",
+    "Works in Power BI, DAX, Power Query, Excel and Python",
+    "Works in English and German"
+  ],
+  "working_style": "Works in writing: short intake questions, sample files with personal data removed, delivery with a short screen recording. Fixed price per agreed scope.",
+  "upkeep_offer": "Optional monthly upkeep: keeping refreshes running, fixing breakages when source files change, and small adjustments."
+}

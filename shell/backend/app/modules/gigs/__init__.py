@@ -8,11 +8,11 @@ def init(app, deps):
 
 manifest = ModuleManifest(
     id="gigs",
-    label="Gig Hunter",
+    label="Client Pipeline",
     icon="💼",
-    version="1.0.0",
+    version="2.0.0",
     prefix="/api/gigs",
     kind="native",
-    description="Monitor freelance platforms for OSINT & research gigs.",
+    description="Find, rank and follow up Power BI / Excel automation clients.",
     init=init,
 )

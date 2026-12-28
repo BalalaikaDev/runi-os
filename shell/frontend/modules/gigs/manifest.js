@@ -1,9 +1,9 @@
 Shell.register({
     id: 'gigs',
-    label: 'Gig Hunter',
+    label: 'Client Pipeline',
     icon: '💼',
     kind: 'native',
-    description: 'Monitor freelance platforms for OSINT & research gigs',
+    description: 'Find, rank and follow up Power BI / Excel automation clients',
     async mount(root) {
         if (!document.getElementById('gigs-css')) {
             const l = document.createElement('link');
@@ -25,7 +25,7 @@ Shell.register({
         if (window.GigsView) window.GigsView.unmount();
     },
     palette: [
-        { icon: '💼', label: 'Open Gig Hunter', action: () => Shell.switch('gigs') },
-        { icon: '🔄', label: 'Refresh Gigs', action: async () => { await Shell.switch('gigs'); window.GigsView?.refresh(); } },
+        { icon: '💼', label: 'Open Client Pipeline', action: () => Shell.switch('gigs') },
+        { icon: '🔄', label: 'Refresh leads', action: async () => { await Shell.switch('gigs'); window.GigsView?.refresh(); } },
     ],
 });
