@@ -68,3 +68,6 @@ NEW/
 # ── Eval harness generated reports ───────────────────────────────
 eval/report.md
 eval/report.json
+
+# Client Pipeline (gigs module): real client data, never commit
+shell/backend/app/modules/gigs/pipeline.db*

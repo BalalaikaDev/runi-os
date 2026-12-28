@@ -59,11 +59,25 @@ Endpoints: `POST /tasks`, `GET /tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/stre
 `POST /tasks/{id}/stop`, `POST /tasks/{id}/intercept/respond`, `GET|POST /settings`,
 `DELETE /settings/{key}`, `GET /capabilities`, `GET /status`.
 
-## gigs — "Gig Hunter"
+## gigs — "Client Pipeline" (rewritten 2026-12, replaced "Gig Hunter")
 
-Monitors freelance platforms for OSINT/research gigs; LLM-drafted proposals.
-Endpoints: `GET /list`, `POST /refresh`, `GET /stats`, `GET /{gig_id}`,
-`POST /{gig_id}/draft`, `POST /{gig_id}/status`.
+Finds, ranks and tracks Power BI / Excel automation clients, from first posting to monthly
+upkeep. Nothing is ever sent to a client: drafts are copied and sent by hand.
+
+- `sources.py` — polls Freelancer.com's public projects API and Arbeitnow, at most every 3 h.
+  Upwork, Fiverr, Malt, freelancermap and LinkedIn are **not** polled (they restrict
+  automated access); their postings are pasted in with "Add lead".
+- `scoring.py` — rule-based 0-100 score; each lead stores the reasons shown in the UI.
+- `drafts.py` — proposal / reply / follow-up / upkeep offer in en/de/fi via `llm_bridge`
+  (Claude → Ollama). Uses only the facts in `profile.json`.
+- `profile.json` — facts for drafts, monthly goal, follow-up delay. Public repo: no client names.
+- `store.py` — SQLite `pipeline.db` next to the module (gitignored; override with `GIGS_DB`).
+  Deliberately not Neo4j, so clients do not appear in the investigation graph. Untouched
+  fetched leads are purged after 14 days.
+
+Stages: new, shortlist, contacted, talking, won, upkeep, lost, skipped. "contacted" sets a
+follow-up date. Endpoints: `GET|POST /leads`, `GET|PATCH|DELETE /leads/{id}`,
+`POST /leads/{id}/draft`, `POST /refresh`, `GET /stats`.
 
 ## presence
 

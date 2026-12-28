@@ -19,8 +19,8 @@ The shell is a small module system: a FastAPI backend (`shell/backend/app`, cont
 8002) and an nginx-served SPA (`shell/frontend`, port 3001) that lazy-loads each module.
 A module is a backend package + a matching frontend folder, tied together by an id.
 
-**Read one existing module end-to-end first** as a live template — `gigs` is the smallest:
-`shell/backend/app/modules/gigs/` and `shell/frontend/modules/gigs/`. Mirror its structure.
+**Read one existing module end-to-end first** as a live template — `presence` is a small one:
+`shell/backend/app/modules/presence/` and `shell/frontend/modules/presence/`. Mirror its structure.
 
 ## The id is the contract
 

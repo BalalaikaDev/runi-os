@@ -1,240 +1,262 @@
-(function() {
+(function () {
   'use strict';
 
-  let _mounted = false;
-  let _currentFilter = 'all';
-  let _minScore = 0;
-  let _currentGigId = null;
+  const API = '/api/gigs';
+  const STAGES = {
+    new: 'New', shortlist: 'Shortlist', contacted: 'Contacted', talking: 'Talking',
+    won: 'Won', upkeep: 'Upkeep', lost: 'Lost', skipped: 'Skipped',
+  };
+  const SOURCES = {
+    freelancer: 'Freelancer.com', arbeitnow: 'Arbeitnow', upwork: 'Upwork', fiverr: 'Fiverr',
+    malt: 'Malt', freelancermap: 'freelancermap', linkedin: 'LinkedIn', email: 'Email',
+    referral: 'Referral', manual: 'Other',
+  };
+  const LANGS = { en: 'English', de: 'German', fi: 'Finnish' };
+  // Opened by hand: these sites restrict automated access.
+  const SEARCHES = [
+    ['Upwork', 'https://www.upwork.com/nx/search/jobs/?q=power%20bi&sort=recency'],
+    ['freelancermap', 'https://www.freelancermap.de/projekte/microsoft-power-bi'],
+    ['LinkedIn posts', 'https://www.linkedin.com/search/results/content/?keywords=%22power%20bi%22%20freelancer%20gesucht&sortBy=%22date_posted%22'],
+  ];
 
-  // DOM refs
-  let $list, $refreshBtn, $statsBtn, $statsPanel, $statsbody,
-      $newBadge, $proposalDrawer, $proposalText, $proposalLoading,
-      $proposalTitle, $proposalClose, $proposalCopy, $proposalApplied;
+  let root = null, stage = 'new', leads = [], selected = null, pollTimer = null;
 
-  function _esc(s) {
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const $ = (sel) => root.querySelector(sel);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const eur = (n) => `${Math.round(n || 0).toLocaleString('en-GB')} €`;
+  const toast = (msg, type) => window.Shell?.toast?.(msg, type);
+  const options = (map, current) => Object.entries(map).map(([k, v]) =>
+    `<option value="${k}"${k === current ? ' selected' : ''}>${v}</option>`).join('');
+
+  async function api(path, method = 'GET', body) {
+    const r = await fetch(API + path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const d = data.detail;
+      throw new Error(Array.isArray(d) ? d.map((e) => e.msg).join('; ') : d || `HTTP ${r.status}`);
+    }
+    return data;
   }
 
-  function _platformBadge(platform) {
-    const map = {
-      'upwork':             { label: 'Upwork',         color: '#14a800' },
-      'reddit_forhire':     { label: 'r/forhire',      color: '#ff4500' },
-      'reddit_slavelabour': { label: 'r/slavelabour',  color: '#ff4500' },
-      'pph':                { label: 'PPH',             color: '#f7971e' },
-      'freelancer':         { label: 'Freelancer',      color: '#0066cc' },
-    };
-    const p = map[platform] || { label: platform, color: '#888' };
-    return `<span class="gigs-platform-badge" style="background:${p.color}22;color:${p.color};border-color:${p.color}44">${_esc(p.label)}</span>`;
+  async function run(fn) {
+    try { return await fn(); } catch (e) { toast(e.message, 'error'); return null; }
   }
 
-  function _scoreBar(score) {
-    const color = score >= 70 ? '#22c55e' : score >= 40 ? '#f59e0b' : '#6b7280';
-    return `<div class="gigs-score-bar-wrap" title="Relevance score: ${score}/100">
-      <div class="gigs-score-bar" style="width:${score}%;background:${color}"></div>
-      <span class="gigs-score-label" style="color:${color}">${score}</span>
-    </div>`;
+  function age(iso) {
+    const h = (Date.now() - new Date(iso).getTime()) / 36e5;
+    if (!iso || Number.isNaN(h)) return '';
+    return h < 1 ? 'just now' : h < 24 ? `${Math.floor(h)}h ago` : `${Math.floor(h / 24)}d ago`;
   }
 
-  function _renderGigCard(gig) {
-    const timeAgo = gig.posted_at ? _timeAgo(gig.posted_at) : '';
-    return `
-      <div class="gigs-card" data-id="${_esc(gig.id)}" data-status="${_esc(gig.status)}">
-        <div class="gigs-card-head">
-          ${_platformBadge(gig.platform)}
-          ${timeAgo ? `<span class="gigs-time">${_esc(timeAgo)}</span>` : ''}
-          <span class="gigs-status-chip gigs-status-${_esc(gig.status)}">${_esc(gig.status)}</span>
+  // ── Stats, stages, follow-ups ───────────────────────────────────────────
+  async function loadStats() {
+    const s = await run(() => api('/stats'));
+    if (!s || !root) return;
+    $('#gp-goal-text').textContent = `Monthly upkeep ${eur(s.monthly_eur)} of ${eur(s.goal_eur)}`;
+    $('#gp-goal-fill').style.width = `${Math.min(100, s.goal_eur ? s.monthly_eur / s.goal_eur * 100 : 0)}%`;
+    $('#gp-stages').innerHTML = Object.entries(STAGES).map(([k, label]) =>
+      `<button class="gp-stage" data-stage="${k}" aria-pressed="${k === stage}">${label}
+         <span>${s.stages[k]}</span></button>`).join('');
+    const due = $('#gp-due');
+    due.hidden = !s.due.length;
+    due.innerHTML = s.due.length ? `<strong>Follow up today:</strong> ` + s.due.map((d) =>
+      `<button class="gp-link" data-open="${esc(d.id)}">${esc(d.title)}</button>`).join('') : '';
+  }
+
+  // ── List ────────────────────────────────────────────────────────────────
+  async function loadLeads() {
+    clearTimeout(pollTimer);
+    const d = await run(() => api(`/leads?stage=${stage}`));
+    if (!root) return;
+    if (!d) { $('#gp-list').innerHTML = '<p class="gp-empty">Could not load leads. Is shell-backend running?</p>'; return; }
+    leads = d.leads;
+    renderList(d.refreshing);
+    if (d.refreshing) pollTimer = setTimeout(() => { loadLeads(); loadStats(); }, 3000);
+  }
+
+  function renderList(refreshing) {
+    $('#gp-list').innerHTML = leads.map((l) => `
+      <button class="gp-card" data-open="${esc(l.id)}" aria-current="${l.id === selected?.id}">
+        <span class="gp-score ${l.score >= 60 ? 'is-high' : l.score >= 35 ? 'is-mid' : ''}">${l.score}</span>
+        <span class="gp-card-main">
+          <span class="gp-card-title">${esc(l.title)}</span>
+          <span class="gp-meta">${[
+            SOURCES[l.source] || l.source, l.budget_text,
+            l.bids != null ? `${l.bids} bids` : '', l.language !== 'en' ? LANGS[l.language] : '',
+            age(l.posted_at || l.created_at),
+          ].filter(Boolean).map(esc).join(' · ')}</span>
+        </span>
+      </button>`).join('') || `<p class="gp-empty">${refreshing ? 'Fetching leads…' :
+        stage === 'new' ? 'No new leads. Refresh the feeds, or add one you found.' :
+        `Nothing in ${STAGES[stage]} yet.`}</p>`;
+  }
+
+  // ── Detail ──────────────────────────────────────────────────────────────
+  function renderIntro() {
+    $('#gp-detail').innerHTML = `
+      <h3>Search by hand</h3>
+      <p class="gp-dim">These sites restrict automated access. Open a search, then paste good postings with Add lead.</p>
+      <p class="gp-row">${SEARCHES.map(([n, u]) =>
+        `<a class="gp-btn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${n}</a>`).join('')}</p>`;
+  }
+
+  function renderDetail() {
+    const l = selected;
+    if (!l) return renderIntro();
+    $('#gp-detail').innerHTML = `
+      <h3>${esc(l.title)}</h3>
+      <p class="gp-dim">${esc([SOURCES[l.source] || l.source, l.budget_text].filter(Boolean).join(' · '))}
+        ${/^https?:\/\//.test(l.url || '') ? `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Open posting</a>` : ''}</p>
+      <ul class="gp-reasons">${l.reasons.map(([p, why]) =>
+        `<li class="${p > 0 ? 'is-plus' : p < 0 ? 'is-minus' : ''}"><b>${p > 0 ? '+' : ''}${p}</b> ${esc(why)}</li>`).join('')}</ul>
+
+      <div class="gp-fields">
+        <label>Stage<select data-field="stage">${options(STAGES, l.stage)}</select></label>
+        <label>Follow up<input type="date" data-field="follow_up" value="${esc(l.follow_up)}"></label>
+        <label>One-time €<input type="number" min="0" data-field="value_eur" value="${l.value_eur ?? ''}"></label>
+        <label>Monthly €<input type="number" min="0" data-field="monthly_eur" value="${l.monthly_eur ?? ''}"></label>
+        <label class="gp-wide">Client<input type="text" data-field="contact" value="${esc(l.contact)}"></label>
+        <label class="gp-wide">Notes<textarea rows="2" data-field="notes">${esc(l.notes)}</textarea></label>
+      </div>
+
+      <h4>Message</h4>
+      <div class="gp-row">
+        <select id="gp-kind" aria-label="Message type">${options({ proposal: 'Proposal', reply: 'Reply', followup: 'Follow-up', upkeep: 'Upkeep offer' },
+          { talking: 'reply', contacted: 'followup', won: 'upkeep' }[l.stage] || 'proposal')}</select>
+        <select id="gp-lang" aria-label="Language">${options(LANGS, l.language || 'en')}</select>
+        <button class="gp-btn gp-btn--main" id="gp-draft">Write draft</button>
+        <button class="gp-btn" id="gp-copy">Copy</button>
+      </div>
+      <textarea id="gp-draft-text" rows="9" data-field="draft" aria-label="Draft"
+        placeholder="Write a draft, edit it, then send it yourself on the platform.">${esc(l.draft)}</textarea>
+
+      <h4>Posting</h4>
+      <div class="gp-posting">${esc(l.description) || 'No text saved.'}</div>
+      <button class="gp-btn gp-btn--danger" id="gp-delete">Delete lead</button>`;
+  }
+
+  function renderForm() {
+    selected = null;
+    $('#gp-detail').innerHTML = `
+      <h3>Add lead</h3>
+      <form id="gp-form" class="gp-fields">
+        <label class="gp-wide">Title<input name="title" required maxlength="300"></label>
+        <label class="gp-wide">Posting or message<textarea name="description" rows="9"></textarea></label>
+        <label class="gp-wide">Link<input name="url" type="url" placeholder="https://"></label>
+        <label>Where<select name="source">${options(SOURCES, 'upwork')}</select></label>
+        <label>Client<input name="contact"></label>
+        <label>Budget €<input name="budget_eur" type="number" min="0"></label>
+        <label>Budget type<select name="budget_type">${options({ fixed: 'Fixed', hourly: 'Per hour' }, 'fixed')}</select></label>
+        <div class="gp-wide gp-row">
+          <button class="gp-btn gp-btn--main">Save lead</button>
+          <button type="button" class="gp-btn" id="gp-cancel">Cancel</button>
         </div>
-        <div class="gigs-card-title">
-          <a href="${_esc(gig.url)}" target="_blank" rel="noopener">${_esc(gig.title)}</a>
-        </div>
-        ${gig.budget ? `<div class="gigs-budget">💰 ${_esc(gig.budget)}</div>` : ''}
-        ${_scoreBar(gig.score)}
-        <div class="gigs-card-desc">${_esc((gig.description||'').substring(0,200))}…</div>
-        <div class="gigs-card-actions">
-          <button class="gigs-btn gigs-btn--primary gigs-btn--sm" onclick="GigsView.openProposal('${_esc(gig.id)}')">✍️ Draft Proposal</button>
-          ${gig.status === 'new' ? `
-            <button class="gigs-btn gigs-btn--success gigs-btn--sm" onclick="GigsView.setStatus('${_esc(gig.id)}','applied')">📤 Applied</button>
-            <button class="gigs-btn gigs-btn--ghost gigs-btn--sm" onclick="GigsView.setStatus('${_esc(gig.id)}','skipped')">🚫 Skip</button>
-          ` : ''}
-          ${gig.status === 'applied' ? `
-            <button class="gigs-btn gigs-btn--success gigs-btn--sm" onclick="GigsView.setStatus('${_esc(gig.id)}','won')">🏆 Won</button>
-            <button class="gigs-btn gigs-btn--danger gigs-btn--sm" onclick="GigsView.setStatus('${_esc(gig.id)}','lost')">❌ Lost</button>
-          ` : ''}
-        </div>
-      </div>`;
+      </form>`;
+    $('#gp-form input[name=title]').focus();
   }
 
-  function _timeAgo(isoStr) {
-    if (!isoStr) return '';
-    const diff = Date.now() - new Date(isoStr).getTime();
-    const h = Math.floor(diff / 3600000);
-    if (h < 1) return 'just now';
-    if (h < 24) return `${h}h ago`;
-    return `${Math.floor(h/24)}d ago`;
+  async function open(id) {
+    const lead = await run(() => api(`/leads/${encodeURIComponent(id)}`));
+    if (!lead || !root) return;
+    selected = lead;
+    renderDetail();
+    root.querySelectorAll('.gp-card').forEach((c) => c.setAttribute('aria-current', String(c.dataset.open === id)));
   }
 
-  async function _loadGigs() {
-    if (!$list) return;
-    try {
-      const params = new URLSearchParams({ status: _currentFilter, min_score: _minScore });
-      const r = await fetch(`/api/gigs/list?${params}`);
-      if (!r.ok) return;
-      const { gigs, counts } = await r.json();
+  async function save(field, raw) {
+    const id = selected.id;
+    const numeric = field === 'value_eur' || field === 'monthly_eur';
+    const value = raw === '' && (numeric || field === 'follow_up') ? null : numeric ? Number(raw) : raw;
+    const lead = await run(() => api(`/leads/${id}`, 'PATCH', { [field]: value }));
+    if (!lead || !root) return;
+    if (selected?.id === id) {
+      selected = lead;
+      if (field === 'stage') renderDetail();
+    }
+    if (field === 'stage') loadLeads();
+    if (field !== 'notes' && field !== 'draft' && field !== 'contact') loadStats();
+  }
 
-      const newCount = counts?.new || 0;
-      if ($newBadge) {
-        $newBadge.textContent = `${newCount} NEW`;
-        $newBadge.hidden = newCount === 0;
+  async function writeDraft(btn) {
+    const id = selected.id;
+    btn.disabled = true; btn.textContent = 'Writing…';
+    const d = await run(() => api(`/leads/${id}/draft`, 'POST', { kind: $('#gp-kind').value, language: $('#gp-lang').value }));
+    btn.disabled = false; btn.textContent = 'Write draft';
+    if (d && selected?.id === id) { selected.draft = d.draft; $('#gp-draft-text').value = d.draft; }
+  }
+
+  async function refresh() {
+    if (!root) return;
+    const btn = $('#gp-refresh');
+    btn.disabled = true; btn.textContent = 'Refreshing…';
+    const d = await run(() => api('/refresh', 'POST'));
+    if (!root) return;
+    btn.disabled = false; btn.textContent = 'Refresh feeds';
+    if (d) toast(d.errors.length ? `${d.added} new. Failed: ${d.errors.join(', ')}` : `${d.added} new leads`, d.errors.length ? 'error' : 'success');
+    loadLeads(); loadStats();
+  }
+
+  // ── Events ──────────────────────────────────────────────────────────────
+  async function onClick(e) {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.open) return open(t.dataset.open);
+    if (t.dataset.stage) {
+      stage = t.dataset.stage; selected = null;
+      renderIntro(); loadLeads(); loadStats();
+      return;
+    }
+    if (t.id === 'gp-refresh') return refresh();
+    if (t.id === 'gp-add') return renderForm();
+    if (t.id === 'gp-cancel') return renderIntro();
+    if (t.id === 'gp-draft') return writeDraft(t);
+    if (t.id === 'gp-copy') {
+      return run(async () => { await navigator.clipboard.writeText($('#gp-draft-text').value); toast('Copied', 'success'); });
+    }
+    if (t.id === 'gp-delete' && confirm('Delete this lead and its notes?')) {
+      if (await run(() => api(`/leads/${selected.id}`, 'DELETE'))) {
+        selected = null; renderIntro(); loadLeads(); loadStats();
       }
-
-      if (!gigs || !gigs.length) {
-        $list.innerHTML = `<div class="gigs-empty">
-          No gigs found${_currentFilter !== 'all' ? ` with status "${_currentFilter}"` : ''}.
-          <br><button class="gigs-btn gigs-btn--primary" style="margin-top:1rem" onclick="GigsView.refresh()">🔄 Refresh now</button>
-        </div>`;
-        return;
-      }
-
-      $list.innerHTML = gigs.map(_renderGigCard).join('');
-    } catch(e) {
-      $list.innerHTML = `<div class="gigs-empty gigs-error">Failed to load: ${_esc(String(e))}</div>`;
     }
   }
 
-  async function _loadStats() {
-    if (!$statsbody) return;
-    try {
-      const r = await fetch('/api/gigs/stats');
-      if (!r.ok) return;
-      const d = await r.json();
-      $statsbody.innerHTML = `
-        <div class="gigs-stats-grid">
-          <div class="gigs-stat"><div class="gigs-stat-val">${d.total||0}</div><div class="gigs-stat-lbl">Total</div></div>
-          <div class="gigs-stat"><div class="gigs-stat-val" style="color:#22c55e">${(d.by_status||{}).won||0}</div><div class="gigs-stat-lbl">Won</div></div>
-          <div class="gigs-stat"><div class="gigs-stat-val" style="color:#f59e0b">${(d.by_status||{}).applied||0}</div><div class="gigs-stat-lbl">Applied</div></div>
-          <div class="gigs-stat"><div class="gigs-stat-val">${Math.round(d.avg_score||0)}</div><div class="gigs-stat-lbl">Avg Score</div></div>
-        </div>
-        ${d.top_gigs?.length ? `<div style="margin-top:1rem;font-size:0.8rem;color:var(--text-dim)">Top opportunities: ${d.top_gigs.map(g=>`<strong>${_esc(g.title?.substring(0,40)||'')}</strong>`).join(', ')}</div>` : ''}`;
-    } catch {}
-  }
-
-  async function mount(root) {
-    if (_mounted) return;
-    _mounted = true;
-    const r = await fetch('/modules/gigs/view.html');
-    root.innerHTML = await r.text();
-
-    $list            = document.getElementById('gigs-list');
-    $refreshBtn      = document.getElementById('gigs-refresh-btn');
-    $statsBtn        = document.getElementById('gigs-stats-btn');
-    $statsPanel      = document.getElementById('gigs-stats-panel');
-    $statsbody       = document.getElementById('gigs-stats-body');
-    $newBadge        = document.getElementById('gigs-new-badge');
-    $proposalDrawer  = document.getElementById('gigs-proposal-drawer');
-    $proposalText    = document.getElementById('gigs-proposal-text');
-    $proposalLoading = document.getElementById('gigs-proposal-loading');
-    $proposalTitle   = document.getElementById('gigs-proposal-gig-title');
-    $proposalClose   = document.getElementById('gigs-proposal-close');
-    $proposalCopy    = document.getElementById('gigs-proposal-copy');
-    $proposalApplied = document.getElementById('gigs-proposal-applied');
-
-    $refreshBtn?.addEventListener('click', () => GigsView.refresh());
-    $statsBtn?.addEventListener('click', () => {
-      if (!$statsPanel) return;
-      $statsPanel.hidden = !$statsPanel.hidden;
-      if (!$statsPanel.hidden) _loadStats();
-    });
-    $proposalClose?.addEventListener('click', () => { if ($proposalDrawer) $proposalDrawer.hidden = true; });
-    $proposalCopy?.addEventListener('click', () => {
-      navigator.clipboard.writeText($proposalText?.value || '').then(() => {
-        if ($proposalCopy) { $proposalCopy.textContent = '✅ Copied!'; setTimeout(() => { $proposalCopy.textContent = '📋 Copy to clipboard'; }, 2000); }
-      });
-    });
-    $proposalApplied?.addEventListener('click', () => {
-      if (_currentGigId) GigsView.setStatus(_currentGigId, 'applied');
-      if ($proposalDrawer) $proposalDrawer.hidden = true;
-    });
-
-    document.querySelectorAll('.gigs-filter-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.gigs-filter-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        _currentFilter = btn.dataset.status || 'all';
-        _loadGigs();
-      });
-    });
-
-    _loadGigs();
-  }
-
-  function unmount() {
-    _mounted = false;
-    _currentFilter = 'all';
-    _minScore = 0;
-    _currentGigId = null;
+  async function onSubmit(e) {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    f.budget_eur = f.budget_eur === '' ? null : Number(f.budget_eur);
+    const d = await run(() => api('/leads', 'POST', f));
+    if (!d) return;
+    toast(d.created ? 'Lead saved' : 'Already in your pipeline', 'success');
+    stage = d.lead.stage;
+    await loadLeads(); loadStats(); open(d.lead.id);
   }
 
   window.GigsView = {
-    mount, unmount,
-
-    async refresh() {
-      if ($refreshBtn) { $refreshBtn.disabled = true; $refreshBtn.textContent = '⏳ Refreshing…'; }
-      try {
-        const r = await fetch('/api/gigs/refresh', { method: 'POST' });
-        const d = await r.json();
-        if (d.added > 0 && window.Shell) window.Shell.toast(`Found ${d.added} new gig(s)!`, 'success');
-        _loadGigs();
-      } catch(e) {
-        if (window.Shell) window.Shell.toast('Refresh failed: ' + e.message, 'error');
-      } finally {
-        if ($refreshBtn) { $refreshBtn.disabled = false; $refreshBtn.textContent = '🔄 Refresh'; }
-      }
+    async mount(el) {
+      root = el;
+      root.innerHTML = await (await fetch('/modules/gigs/view.html')).text();
+      root.addEventListener('click', onClick);
+      root.addEventListener('submit', onSubmit);
+      root.addEventListener('change', onChange);
+      renderIntro();
+      await Promise.all([loadLeads(), loadStats()]);
     },
-
-    async openProposal(gigId) {
-      _currentGigId = gigId;
-      if (!$proposalDrawer) return;
-      $proposalDrawer.hidden = false;
-      if ($proposalLoading) $proposalLoading.hidden = false;
-      if ($proposalText) { $proposalText.hidden = true; $proposalText.value = ''; }
-
-      try {
-        const r = await fetch(`/api/gigs/${gigId}`);
-        if (r.ok) {
-          const gig = await r.json();
-          if ($proposalTitle) $proposalTitle.textContent = gig.title || '';
-          if (gig.proposal_draft) {
-            if ($proposalText) { $proposalText.value = gig.proposal_draft; $proposalText.hidden = false; }
-            if ($proposalLoading) $proposalLoading.hidden = true;
-            return;
-          }
-        }
-        const dr = await fetch(`/api/gigs/${gigId}/draft`, { method: 'POST' });
-        if (!dr.ok) throw new Error(`HTTP ${dr.status}`);
-        const { proposal } = await dr.json();
-        if ($proposalText) { $proposalText.value = proposal; $proposalText.hidden = false; }
-        if ($proposalLoading) $proposalLoading.hidden = true;
-      } catch(e) {
-        if ($proposalLoading) $proposalLoading.textContent = `❌ Failed: ${e.message}`;
-      }
+    unmount() {
+      clearTimeout(pollTimer);
+      root?.removeEventListener('click', onClick);
+      root?.removeEventListener('submit', onSubmit);
+      root?.removeEventListener('change', onChange);
+      root = null; selected = null; stage = 'new';
     },
-
-    async setStatus(gigId, status) {
-      try {
-        await fetch(`/api/gigs/${gigId}/status`, {
-          method: 'POST',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ status }),
-        });
-        _loadGigs();
-      } catch {}
-    },
-
-    setMinScore(val) {
-      _minScore = parseInt(val) || 0;
-      const lbl = document.getElementById('gigs-min-score-label');
-      if (lbl) lbl.textContent = `${_minScore}+`;
-      _loadGigs();
-    },
+    refresh,
   };
+
+  function onChange(e) {
+    if (selected && e.target.dataset.field) save(e.target.dataset.field, e.target.value);
+  }
 })();
